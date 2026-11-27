@@ -2,6 +2,7 @@ import json
 import queue
 import threading
 import time
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pyttsx3
@@ -10,6 +11,30 @@ HOST = "127.0.0.1"
 PORT = 8765
 TOKEN = "change-this-local-token"
 QUEUE = queue.Queue()  # 모든 메시지를 FIFO 순서로 처리
+RUNNING = threading.Event()  # 해제되면 일시정지 (현재 문장은 끝까지 읽고 멈춤)
+RUNNING.set()
+SKIP = threading.Event()  # 현재 읽는 문장 건너뛰기 요청
+STATE = {"current": None, "last_received": None}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
+
+
+def queue_snapshot():
+    with QUEUE.mutex:
+        items = [{"text": i["text"], "platform": i["platform"]} for i in QUEUE.queue]
+    return {
+        "ok": True,
+        "paused": not RUNNING.is_set(),
+        "current": STATE["current"],
+        "last_received": STATE["last_received"],
+        "items": items,
+    }
+
+
+def clear_queue():
+    with QUEUE.mutex:
+        dropped = len(QUEUE.queue)
+        QUEUE.queue.clear()
+        QUEUE.unfinished_tasks -= dropped
+    return dropped
 
 def make_engine(voice_id=None):
     engine = pyttsx3.init("sapi5")
@@ -34,15 +59,23 @@ def find_korean_voice():
 def tts_worker():
     voice_id = find_korean_voice()
     while True:
+        RUNNING.wait()
         item = QUEUE.get()
         if item is None:
             break
         text = item["text"]
         try:
             print(f"[읽는 중] {text}")
+            STATE["current"] = text
+            SKIP.clear()
             # ponytail: pyttsx3는 스레드에서 엔진을 재사용하면 두 번째부터 무음이 되는 버그가 있어 메시지마다 새로 만듦.
             # 지연이 문제되면 엔진 교체(PRD의 TTS 엔진 교체 항목) 때 해결.
             engine = make_engine(voice_id)
+            # 건너뛰기: stop()은 엔진을 만든 이 스레드에서 호출해야 SAPI5가 안전하게 멈춤
+            # 콜백은 weakref로만 engine을 잡음: 강한 참조가 남으면 pyttsx3.init()이
+            # 같은 엔진을 재사용해서 위의 무음 버그가 다시 생김
+            ref = weakref.ref(engine)
+            engine.connect("started-word", lambda **_: SKIP.is_set() and ref().stop())
             engine.say(text)
             engine.runAndWait()
             engine.stop()
@@ -50,6 +83,7 @@ def tts_worker():
         except Exception as exc:
             print(f"[TTS 오류] {exc}")
         finally:
+            STATE["current"] = None
             QUEUE.task_done()
 
 class Handler(BaseHTTPRequestHandler):
@@ -64,15 +98,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             self._send(200, {"ok": True, "service": "Nullchong TTS", "queue_size": QUEUE.qsize()})
+        elif self.path == "/queue":
+            self._send(200, queue_snapshot())
         else:
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path != "/speak":
+        if self.path not in CONTROLS and self.path != "/speak":
             self._send(404, {"ok": False, "error": "not found"})
             return
         if self.headers.get("X-TTS-Token") != TOKEN:
             self._send(403, {"ok": False, "error": "invalid token"})
+            return
+        if self.path in CONTROLS:
+            result = CONTROLS[self.path]()
+            self._send(200, {**queue_snapshot(), "result": result})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -87,9 +127,12 @@ class Handler(BaseHTTPRequestHandler):
             # 메시지 길이 제한은 비정상적인 대량 입력 방지용이며, 정상 채팅은 그대로 읽음
             if len(text) > 1000:
                 text = text[:1000]
+            platform = payload.get("platform", "unknown")
+            if platform != "studio":
+                STATE["last_received"] = time.time()
             QUEUE.put({
                 "text": text,
-                "platform": payload.get("platform", "unknown"),
+                "platform": platform,
                 "nickname": payload.get("nickname", "")
             })
             self._send(202, {"ok": True, "queued": True, "queue_size": QUEUE.qsize()})
@@ -98,6 +141,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         print("[HTTP]", fmt % args)
+
+CONTROLS = {
+    "/pause": RUNNING.clear,
+    "/resume": RUNNING.set,
+    "/skip": SKIP.set,
+    "/clear": clear_queue,
+}
+
 
 if __name__ == "__main__":
     threading.Thread(target=tts_worker, daemon=True).start()
