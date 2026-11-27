@@ -145,9 +145,9 @@ API 추가는 `tts/server.py` 수정 커밋으로 분리하며, 기존 `/health`
 완료 조건: Studio 하나만 실행해 TTS 서버를 켜고, 테스트 문장이 들리고, 위플랩 채팅이 기존처럼 읽힌다.
 
 ## M2 — TTS 2단계 (대기열 제어)
-- [ ] `tts/server.py`에 `/queue`, `/pause`, `/resume`, `/skip`, `/clear` 추가
-- [ ] 패널에 대기열 표시 및 제어
-- [ ] 상태바에 마지막 채팅 수신 시각 표시
+- [x] `tts/server.py`에 `/queue`, `/pause`, `/resume`, `/skip`, `/clear` 추가
+- [x] 패널에 대기열 표시 및 제어
+- [x] 상태바에 마지막 채팅 수신 시각 표시
 
 완료 조건: Studio에서 대기열을 보고 일시정지·건너뛰기가 가능하다.
 

@@ -1,6 +1,7 @@
 """Broadcast Studio — 단일 창 + 사이드바 + Dock 패널 (PRD M1)."""
 import json
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
@@ -28,11 +29,24 @@ def status_text(healthy, own_running, queue_size=0):
     return "TTS: OFF"
 
 
+def last_chat_text(last_received, now=None):
+    """상태바용 마지막 채팅 수신 시각."""
+    if not last_received:
+        return "마지막 채팅: -"
+    ago = int((now or time.time()) - last_received)
+    clock = time.strftime("%H:%M:%S", time.localtime(last_received))
+    if ago < 60:
+        return f"마지막 채팅: {clock} ({ago}초 전)"
+    return f"마지막 채팅: {clock} ({ago // 60}분 전)"
+
+
 class TtsPanel(QWidget):
-    def __init__(self, settings, on_status):
+    def __init__(self, settings, on_status, on_last_chat):
         super().__init__()
         self.settings = settings
         self.on_status = on_status
+        self.on_last_chat = on_last_chat
+        self.paused = False
         self.net = QNetworkAccessManager(self)
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -51,6 +65,18 @@ class TtsPanel(QWidget):
         send_btn = QPushButton("읽기")
         send_btn.clicked.connect(self.speak)
 
+        # 대기열
+        self.current = QLabel("읽는 중: -")
+        self.current.setWordWrap(True)
+        self.queue_list = QListWidget()
+        self.pause_btn = QPushButton("일시정지")
+        self.pause_btn.clicked.connect(lambda: self.control("/resume" if self.paused else "/pause"))
+        skip_btn = QPushButton("건너뛰기")
+        skip_btn.clicked.connect(lambda: self.control("/skip"))
+        clear_btn = QPushButton("대기열 비우기")
+        clear_btn.clicked.connect(lambda: self.control("/clear"))
+        self.controls = [self.pause_btn, skip_btn, clear_btn]
+
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setMaximumBlockCount(2000)
 
@@ -64,6 +90,12 @@ class TtsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addLayout(say)
+        ctl = QHBoxLayout()
+        for b in self.controls:
+            ctl.addWidget(b)
+        layout.addWidget(self.current)
+        layout.addLayout(ctl)
+        layout.addWidget(self.queue_list, 1)
         layout.addWidget(self.log, 1)
 
         self.timer = QTimer(self, interval=HEALTH_INTERVAL_MS, timeout=self.check_health)
@@ -82,29 +114,68 @@ class TtsPanel(QWidget):
         req.setTransferTimeout(TIMEOUT_MS)
         return req
 
-    def _set_status(self, healthy, queue_size=0):
-        text = status_text(healthy, self._own_running(), queue_size)
+    def _post(self, path, payload):
+        req = self._request(path)
+        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        req.setRawHeader(b"X-TTS-Token", self.settings.value("tts/token", DEFAULT_TOKEN).encode())
+        return self.net.post(req, QByteArray(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
+
+    def _set_status(self, data):
+        healthy = bool(data and data.get("ok"))
+        items = data.get("items", []) if healthy else []
+        text = status_text(healthy, self._own_running(), len(items))
+        if healthy and data.get("paused"):
+            text += " · 일시정지"
         self.status.setText(text)
         self.on_status(text)
+        self.on_last_chat(last_chat_text(data.get("last_received") if healthy else None))
         self.start_btn.setEnabled(not healthy and not self._own_running())
         self.stop_btn.setEnabled(self._own_running())
 
-    # --- 상태 확인 ---
+        self.paused = healthy and bool(data.get("paused"))
+        self.pause_btn.setText("재개" if self.paused else "일시정지")
+        for b in self.controls:
+            b.setEnabled(healthy)
+        self.current.setText(f"읽는 중: {(data.get('current') if healthy else None) or '-'}")
+        labels = [f"[{i.get('platform', '?')}] {i.get('text', '')}" for i in items]
+        if labels != [self.queue_list.item(n).text() for n in range(self.queue_list.count())]:
+            self.queue_list.clear()
+            self.queue_list.addItems(labels)
+
+    @staticmethod
+    def _parse(reply):
+        if reply.error() != QNetworkReply.NoError:
+            return None
+        try:
+            return json.loads(bytes(reply.readAll()).decode("utf-8"))
+        except ValueError:
+            return None
+
+    # --- 상태 확인 (/queue가 /health 정보를 포함) ---
     def check_health(self, then=None):
-        reply = self.net.get(self._request("/health"))
+        reply = self.net.get(self._request("/queue"))
 
         def done():
-            healthy, size = False, 0
-            if reply.error() == QNetworkReply.NoError:
-                try:
-                    data = json.loads(bytes(reply.readAll()).decode("utf-8"))
-                    healthy, size = bool(data.get("ok")), int(data.get("queue_size", 0))
-                except (ValueError, TypeError):
-                    pass
+            data = self._parse(reply)
             reply.deleteLater()
-            self._set_status(healthy, size)
+            self._set_status(data)
             if then:
-                then(healthy)
+                then(bool(data and data.get("ok")))
+
+        reply.finished.connect(done)
+
+    def control(self, path):
+        reply = self._post(path, {})
+
+        def done():
+            data = self._parse(reply)
+            reply.deleteLater()
+            if data is None:
+                self._write(f"[Studio] {path} 실패: {reply.errorString()}")
+            else:
+                if path == "/clear":
+                    self._write(f"[Studio] 대기열 {data.get('result', 0)}건 삭제")
+                self._set_status(data)
 
         reply.finished.connect(done)
 
@@ -123,12 +194,12 @@ class TtsPanel(QWidget):
         self.proc.setWorkingDirectory(str(script.parent))
         self._write(f"[Studio] 서버 시작: {script}")
         self.proc.start(sys.executable, [str(script)])
-        self._set_status(False)
+        self._set_status(None)
 
     def stop_server(self):
         if self._own_running():
             self._write("[Studio] 서버 정지")
-            self.proc.kill()  # ponytail: 강제 종료. 대기열 비우기 정책이 필요하면 M2의 /clear 후 종료로 변경
+            self.proc.kill()  # 강제 종료: 남은 대기열은 버려짐
             self.proc.waitForFinished(2000)
 
     def _read_output(self):
@@ -145,11 +216,7 @@ class TtsPanel(QWidget):
         text = self.input.text().strip()
         if not text:
             return
-        req = self._request("/speak")
-        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
-        req.setRawHeader(b"X-TTS-Token", self.settings.value("tts/token", DEFAULT_TOKEN).encode())
-        body = QByteArray(json.dumps({"text": text, "platform": "studio"}, ensure_ascii=False).encode("utf-8"))
-        reply = self.net.post(req, body)
+        reply = self._post("/speak", {"text": text, "platform": "studio"})
 
         def done():
             if reply.error() == QNetworkReply.NoError:
@@ -177,6 +244,8 @@ class MainWindow(QMainWindow):
         self.setDockNestingEnabled(True)
 
         self.status_label = QLabel("TTS: OFF")
+        self.chat_label = QLabel("마지막 채팅: -")
+        self.statusBar().addPermanentWidget(self.chat_label)
         self.statusBar().addPermanentWidget(self.status_label)
 
         # 사이드바: 고정 dock
@@ -195,7 +264,7 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.LeftDockWidgetArea, side)
 
         # 모듈 dock: 모듈당 하나만 생성
-        self.tts = TtsPanel(self.settings, self.status_label.setText)
+        self.tts = TtsPanel(self.settings, self.status_label.setText, self.chat_label.setText)
         self.docks = {"tts": self._make_dock("tts", "TTS Bot", self.tts)}
 
         placeholder = QLabel("사이드바에서 모듈을 여세요", alignment=Qt.AlignCenter)
