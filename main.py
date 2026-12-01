@@ -8,7 +8,7 @@ from PySide6.QtCore import QByteArray, QProcess, QProcessEnvironment, QSettings,
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
-    QApplication, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QApplication, QCheckBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -75,6 +75,9 @@ class TtsPanel(QWidget):
         skip_btn.clicked.connect(lambda: self.control("/skip"))
         clear_btn = QPushButton("대기열 비우기")
         clear_btn.clicked.connect(lambda: self.control("/clear"))
+        self.http_chk = QCheckBox("HTTP 메시지 읽기")
+        self.http_chk.setChecked(self.settings.value("tts/read_http", True, type=bool))
+        self.http_chk.toggled.connect(self._toggle_http)
         self.controls = [self.pause_btn, skip_btn, clear_btn]
 
         self.log = QPlainTextEdit(readOnly=True)
@@ -93,6 +96,7 @@ class TtsPanel(QWidget):
         ctl = QHBoxLayout()
         for b in self.controls:
             ctl.addWidget(b)
+        ctl.addWidget(self.http_chk)
         layout.addWidget(self.current)
         layout.addLayout(ctl)
         layout.addWidget(self.queue_list, 1)
@@ -132,6 +136,9 @@ class TtsPanel(QWidget):
         self.start_btn.setEnabled(not healthy and not self._own_running())
         self.stop_btn.setEnabled(self._own_running())
 
+        # 서버 재시작 등으로 값이 어긋나면 체크박스 기준으로 맞춤
+        if healthy and data.get("read_http", True) != self.http_chk.isChecked():
+            self._toggle_http(self.http_chk.isChecked())
         self.paused = healthy and bool(data.get("paused"))
         self.pause_btn.setText("재개" if self.paused else "일시정지")
         for b in self.controls:
@@ -178,6 +185,11 @@ class TtsPanel(QWidget):
                 self._set_status(data)
 
         reply.finished.connect(done)
+
+    def _toggle_http(self, on):
+        self.settings.setValue("tts/read_http", on)
+        reply = self._post("/http/on" if on else "/http/off", {})
+        reply.finished.connect(reply.deleteLater)
 
     # --- 서버 제어 ---
     def start_server(self):
