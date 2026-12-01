@@ -14,7 +14,7 @@ QUEUE = queue.Queue()  # 모든 메시지를 FIFO 순서로 처리
 RUNNING = threading.Event()  # 해제되면 일시정지 (현재 문장은 끝까지 읽고 멈춤)
 RUNNING.set()
 SKIP = threading.Event()  # 현재 읽는 문장 건너뛰기 요청
-STATE = {"current": None, "last_received": None}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
+STATE = {"current": None, "last_received": None, "read_http": True}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
 
 
 def queue_snapshot():
@@ -25,6 +25,7 @@ def queue_snapshot():
         "paused": not RUNNING.is_set(),
         "current": STATE["current"],
         "last_received": STATE["last_received"],
+        "read_http": STATE["read_http"],
         "items": items,
     }
 
@@ -128,6 +129,9 @@ class Handler(BaseHTTPRequestHandler):
             if len(text) > 1000:
                 text = text[:1000]
             platform = payload.get("platform", "unknown")
+            if platform == "http" and not STATE["read_http"]:
+                self._send(202, {"ok": True, "queued": False, "queue_size": QUEUE.qsize()})
+                return
             if platform != "studio":
                 STATE["last_received"] = time.time()
             QUEUE.put({
@@ -147,6 +151,8 @@ CONTROLS = {
     "/resume": RUNNING.set,
     "/skip": SKIP.set,
     "/clear": clear_queue,
+    "/http/on": lambda: STATE.update(read_http=True),
+    "/http/off": lambda: STATE.update(read_http=False),
 }
 
 
