@@ -143,6 +143,10 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send(400, {"ok": False, "error": str(exc)})
 
+    def log_request(self, code="-", size="-"):
+        if str(code).startswith(("4", "5")):
+            super().log_request(code, size)
+
     def log_message(self, fmt, *args):
         print("[HTTP]", fmt % args)
 
