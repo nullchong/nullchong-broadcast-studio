@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from notify import NotifyPanel
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
@@ -246,7 +247,7 @@ class TtsPanel(QWidget):
 
 
 class MainWindow(QMainWindow):
-    MODULES = [("tts", "TTS Bot"), ("chat", "Chat Manager"), ("audio", "Audio Manager"), ("obs", "OBS Controller")]
+    MODULES = [("tts", "TTS Bot"), ("notify", "알림"), ("chat", "Chat Manager"), ("audio", "Audio Manager"), ("obs", "OBS Controller")]
 
     def __init__(self):
         super().__init__()
@@ -263,9 +264,9 @@ class MainWindow(QMainWindow):
         # 사이드바: 고정 dock
         self.sidebar = QListWidget()
         for mid, name in self.MODULES:
-            item = QListWidgetItem(name if mid == "tts" else f"{name} (준비 중)")
+            item = QListWidgetItem(name if mid in ("tts", "notify") else f"{name} (준비 중)")
             item.setData(Qt.UserRole, mid)
-            if mid != "tts":
+            if mid not in ("tts", "notify"):
                 item.setFlags(Qt.NoItemFlags)
             self.sidebar.addItem(item)
         self.sidebar.itemClicked.connect(lambda it: self.open_module(it.data(Qt.UserRole)))
@@ -277,7 +278,11 @@ class MainWindow(QMainWindow):
 
         # 모듈 dock: 모듈당 하나만 생성
         self.tts = TtsPanel(self.settings, self.status_label.setText, self.chat_label.setText)
-        self.docks = {"tts": self._make_dock("tts", "TTS Bot", self.tts)}
+        self.notify = NotifyPanel(self.settings)
+        self.docks = {
+            "tts": self._make_dock("tts", "TTS Bot", self.tts),
+            "notify": self._make_dock("notify", "알림", self.notify),
+        }
 
         placeholder = QLabel("사이드바에서 모듈을 여세요", alignment=Qt.AlignCenter)
         self.setCentralWidget(placeholder)
@@ -322,6 +327,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue("window/state", self.saveState())
         self.tts.shutdown()
+        self.notify.shutdown()
         super().closeEvent(event)
 
 
