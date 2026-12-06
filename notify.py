@@ -67,6 +67,7 @@ class NotifyPanel(QWidget):
         self.title = QLineEdit(placeholderText="방송 제목")
         self.soop = saved("notify/live_url", "https://play.sooplive.co.kr/...")
         self.youtube = saved("notify/live_url_yt", "https://youtube.com/@.../live")
+        self.chzzk = saved("notify/live_url_chzzk", "https://chzzk.naver.com/live/...")
         self.category = QComboBox()
         self.category.addItems(json.loads(self.settings.value("notify/categories", json.dumps(DEFAULT_CATEGORIES))))
         self.category.addItem(ADD_ITEM)
@@ -75,7 +76,7 @@ class NotifyPanel(QWidget):
         self.category.activated.connect(self._on_category)
         self.live_btn = QPushButton("방송 시작 알림 보내기")
         self.live_btn.clicked.connect(self.send_live)
-        for w in (self.title, self.soop, self.youtube, self.webhook):
+        for w in (self.title, self.soop, self.youtube, self.chzzk, self.webhook):
             w.textChanged.connect(self._update_btn)
         live_box = QGroupBox("방송 시작")
         lf = QFormLayout(live_box)
@@ -83,6 +84,7 @@ class NotifyPanel(QWidget):
         lf.addRow("카테고리", self.category)
         lf.addRow("SOOP 링크", self.soop)
         lf.addRow("YouTube 링크", self.youtube)
+        lf.addRow("치지직 링크", self.chzzk)
         lf.addRow(self.live_btn)
 
         # 유튜브 업로드
@@ -138,7 +140,7 @@ class NotifyPanel(QWidget):
         self.category.setCurrentIndex(self._last_category)
 
     def _update_btn(self):
-        has_link = self.soop.text().strip() or self.youtube.text().strip()
+        has_link = any(w.text().strip() for w in (self.soop, self.youtube, self.chzzk))
         self.live_btn.setEnabled(bool(self.title.text().strip() and self.webhook.text().strip() and has_link))
 
     def _send(self, payload, label):
@@ -163,7 +165,7 @@ class NotifyPanel(QWidget):
 
     def send_live(self):
         title = self.title.text().strip()
-        links = [("SOOP", self.soop.text().strip()), ("YouTube", self.youtube.text().strip())]
+        links = [("SOOP", self.soop.text().strip()), ("YouTube", self.youtube.text().strip()), ("치지직", self.chzzk.text().strip())]
         self._send(build_message(title, links, "", self.everyone.isChecked(), self.category.currentText()), f"방송 알림 '{title}'")
 
     def _toggle_yt(self, on):
