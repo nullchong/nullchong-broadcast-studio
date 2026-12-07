@@ -1,6 +1,7 @@
 import io
 import json
 import queue
+import re
 import tempfile
 import threading
 import time
@@ -45,6 +46,20 @@ def queue_snapshot():
         "items": items,
     }
 
+
+JAMO_WORDS = {"ㄷㄷ": "덜덜", "ㄱㄱ": "고고", "ㅇㅇ": "응응", "ㄹㅇ": "리얼", "ㄱㄷ": "기달"}
+VOWEL_STRETCH = str.maketrans("ㅏㅑㅓㅕㅗㅛㅡㅣㅐㅔ", "아아어어오오으이애에")
+
+def normalize_text(text):
+    """채팅 자음·모음 낱자를 읽을 수 있게 변환 (규칙: tts/TEXT_RULES.md)."""
+    text = re.sub(r"ㅋ+", lambda m: "크" * min(len(m[0]), 4), text)
+    text = re.sub(r"ㅎ+", lambda m: "흐" * min(len(m[0]), 4), text)
+    for k, v in JAMO_WORDS.items():
+        text = text.replace(k, v)
+    text = re.sub(r"[ㅠㅜ]", "", text)
+    text = re.sub(r"(?<=[가-힣])[ㅏ-ㅣ]+", lambda m: m[0].translate(VOWEL_STRETCH), text)
+    text = re.sub(r"[ㄱ-ㅣ]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 def clear_queue():
     with QUEUE.mutex:
@@ -174,9 +189,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "invalid body size"})
                 return
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            text = str(payload.get("text", "")).strip()
-            if not text:
+            raw = str(payload.get("text", "")).strip()
+            if not raw:
                 self._send(400, {"ok": False, "error": "empty text"})
+                return
+            text = normalize_text(raw)
+            if not text:  # 'ㅠㅠ'처럼 읽을 글자가 없는 채팅은 조용히 무시
+                self._send(202, {"ok": True, "queued": False, "queue_size": QUEUE.qsize()})
                 return
             # 메시지 길이 제한은 비정상적인 대량 입력 방지용이며, 정상 채팅은 그대로 읽음
             if len(text) > 1000:

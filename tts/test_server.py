@@ -38,5 +38,12 @@ assert call(port, "/queue")["voice"] == "sapi"
 assert call(port, "/voice/custom", {})["voice"] == "custom"
 assert call(port, "/voice/sapi", {})["voice"] == "sapi"
 
+n = server.normalize_text
+assert n("ㅋㅋㅋㅋㅋㅋ") == "크크크크" and n("ㅎㅎ") == "흐흐"
+assert n("ㄹㅇ 개웃김") == "리얼 개웃김" and n("ㄱㄷ") == "기달" and n("ㄷㄷ ㄱㄱ ㅇㅇ") == "덜덜 고고 응응"
+assert n("헐ㅠㅠ") == "헐" and n("ㅁㄴㅇㄹ") == ""
+assert n("캬ㅑㅑㅑ") == "캬아아아" == n("캬ㅏㅏㅏ") and n("눈나ㅏㅏㅏ") == "눈나아아아"
+assert call(port, "/speak", {"text": "ㅠㅠ"})["queued"] is False
+
 httpd.shutdown()
 print("ok")
