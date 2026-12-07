@@ -68,6 +68,17 @@ class NotifyPanel(QWidget):
         self.soop = saved("notify/live_url", "https://play.sooplive.co.kr/...")
         self.youtube = saved("notify/live_url_yt", "https://youtube.com/@.../live")
         self.chzzk = saved("notify/live_url_chzzk", "https://chzzk.naver.com/live/...")
+
+        def use(key, label):
+            chk = QCheckBox(label)
+            chk.setChecked(self.settings.value(key, True, type=bool))
+            chk.toggled.connect(lambda on: self.settings.setValue(key, on))
+            chk.toggled.connect(self._update_btn)
+            return chk
+
+        self.soop_on = use("notify/use_soop", "SOOP 링크")
+        self.youtube_on = use("notify/use_yt", "YouTube 링크")
+        self.chzzk_on = use("notify/use_chzzk", "치지직 링크")
         self.category = QComboBox()
         self.category.addItems(json.loads(self.settings.value("notify/categories", json.dumps(DEFAULT_CATEGORIES))))
         self.category.addItem(ADD_ITEM)
@@ -82,9 +93,9 @@ class NotifyPanel(QWidget):
         lf = QFormLayout(live_box)
         lf.addRow("방송 제목", self.title)
         lf.addRow("카테고리", self.category)
-        lf.addRow("SOOP 링크", self.soop)
-        lf.addRow("YouTube 링크", self.youtube)
-        lf.addRow("치지직 링크", self.chzzk)
+        lf.addRow(self.soop_on, self.soop)
+        lf.addRow(self.youtube_on, self.youtube)
+        lf.addRow(self.chzzk_on, self.chzzk)
         lf.addRow(self.live_btn)
 
         # 유튜브 업로드
@@ -140,7 +151,7 @@ class NotifyPanel(QWidget):
         self.category.setCurrentIndex(self._last_category)
 
     def _update_btn(self):
-        has_link = any(w.text().strip() for w in (self.soop, self.youtube, self.chzzk))
+        has_link = any(url for _, url in self._live_links())
         self.live_btn.setEnabled(bool(self.title.text().strip() and self.webhook.text().strip() and has_link))
 
     def _send(self, payload, label):
@@ -163,10 +174,14 @@ class NotifyPanel(QWidget):
 
         reply.finished.connect(done)
 
+    def _live_links(self):
+        """체크된 플랫폼만 (이름, url). 체크 해제돼도 입력값은 유지."""
+        rows = [("SOOP", self.soop_on, self.soop), ("YouTube", self.youtube_on, self.youtube), ("치지직", self.chzzk_on, self.chzzk)]
+        return [(name, edit.text().strip()) for name, chk, edit in rows if chk.isChecked()]
+
     def send_live(self):
         title = self.title.text().strip()
-        links = [("SOOP", self.soop.text().strip()), ("YouTube", self.youtube.text().strip()), ("치지직", self.chzzk.text().strip())]
-        self._send(build_message(title, links, "", self.everyone.isChecked(), self.category.currentText()), f"방송 알림 '{title}'")
+        self._send(build_message(title, self._live_links(), "", self.everyone.isChecked(), self.category.currentText()), f"방송 알림 '{title}'")
 
     def _toggle_yt(self, on):
         self.settings.setValue("notify/yt_on", on)
