@@ -1,20 +1,35 @@
+import io
 import json
 import queue
+import tempfile
 import threading
 import time
+import wave
 import weakref
+import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 import pyttsx3
 
 HOST = "127.0.0.1"
 PORT = 8765
 TOKEN = "change-this-local-token"
+
+# 내 목소리 (GPT-SoVITS api_v2.py, C:\bangsong\GPT-SoVITS\go-api.bat 로 실행)
+SOVITS_URL = "http://127.0.0.1:9880"
+SOVITS_DIR = Path(r"C:\bangsong\GPT-SoVITS")
+GPT_WEIGHTS = SOVITS_DIR / "GPT_weights_v2Pro" / "nullchong-tts-e15.ckpt"
+SOVITS_WEIGHTS = SOVITS_DIR / "SoVITS_weights_v2Pro" / "nullchong-tts_e8_s128.pth"
+REF_AUDIO = r"C:\bangsong\coding\tts-bot\30.wav"
+REF_TEXT = "후원 감사합니다! 덕분에 오늘 저녁은 치킨이다."
 QUEUE = queue.Queue()  # 모든 메시지를 FIFO 순서로 처리
 RUNNING = threading.Event()  # 해제되면 일시정지 (현재 문장은 끝까지 읽고 멈춤)
 RUNNING.set()
 SKIP = threading.Event()  # 현재 읽는 문장 건너뛰기 요청
-STATE = {"current": None, "last_received": None, "read_http": True}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
+STATE = {"current": None, "last_received": None, "read_http": True, "voice": "sapi"}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
 
 
 def queue_snapshot():
@@ -26,6 +41,7 @@ def queue_snapshot():
         "current": STATE["current"],
         "last_received": STATE["last_received"],
         "read_http": STATE["read_http"],
+        "voice": STATE["voice"],
         "items": items,
     }
 
@@ -57,6 +73,48 @@ def find_korean_voice():
         print(f"[TTS] 음성 목록 확인 실패: {exc}")
     return None
 
+def speak_sapi(text, voice_id):
+    # ponytail: pyttsx3는 스레드에서 엔진을 재사용하면 두 번째부터 무음이 되는 버그가 있어 메시지마다 새로 만듦.
+    engine = make_engine(voice_id)
+    # 건너뛰기: stop()은 엔진을 만든 이 스레드에서 호출해야 SAPI5가 안전하게 멈춤
+    # 콜백은 weakref로만 engine을 잡음: 강한 참조가 남으면 pyttsx3.init()이
+    # 같은 엔진을 재사용해서 위의 무음 버그가 다시 생김
+    ref = weakref.ref(engine)
+    engine.connect("started-word", lambda **_: SKIP.is_set() and ref().stop())
+    engine.say(text)
+    engine.runAndWait()
+    engine.stop()
+    del engine
+
+_custom_loaded = False
+
+def speak_custom(text):
+    """GPT-SoVITS로 합성 후 재생. 실패하면 예외 → 호출부에서 SAPI5로 fallback."""
+    global _custom_loaded
+    try:
+        if not _custom_loaded:
+            for ep, path in (("set_gpt_weights", GPT_WEIGHTS), ("set_sovits_weights", SOVITS_WEIGHTS)):
+                urlopen(f"{SOVITS_URL}/{ep}?" + urlencode({"weights_path": str(path)}), timeout=120).read()
+            _custom_loaded = True
+        # 문장부호 없는 채팅은 끝을 올려 읽는 경향이 있어 마침표를 붙여 평서문으로 읽힘
+        if not text.rstrip().endswith((".", "!", "?", "~")):
+            text = text.rstrip() + "."
+        q = urlencode({"text": text, "text_lang": "ko", "ref_audio_path": REF_AUDIO,
+                       "prompt_text": REF_TEXT, "prompt_lang": "ko", "media_type": "wav"})
+        data = urlopen(f"{SOVITS_URL}/tts?{q}", timeout=60).read()
+    except Exception:
+        _custom_loaded = False  # API 재시작 시 가중치 다시 로드
+        raise
+    with wave.open(io.BytesIO(data)) as w:
+        seconds = w.getnframes() / w.getframerate()
+    path = Path(tempfile.gettempdir()) / "nullchong_tts.wav"
+    path.write_bytes(data)
+    winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC)
+    end = time.time() + seconds
+    while time.time() < end and not SKIP.is_set():
+        time.sleep(0.05)
+    winsound.PlaySound(None, 0)
+
 def tts_worker():
     voice_id = find_korean_voice()
     while True:
@@ -69,18 +127,13 @@ def tts_worker():
             print(f"[읽는 중] {text}")
             STATE["current"] = text
             SKIP.clear()
-            # ponytail: pyttsx3는 스레드에서 엔진을 재사용하면 두 번째부터 무음이 되는 버그가 있어 메시지마다 새로 만듦.
-            # 지연이 문제되면 엔진 교체(PRD의 TTS 엔진 교체 항목) 때 해결.
-            engine = make_engine(voice_id)
-            # 건너뛰기: stop()은 엔진을 만든 이 스레드에서 호출해야 SAPI5가 안전하게 멈춤
-            # 콜백은 weakref로만 engine을 잡음: 강한 참조가 남으면 pyttsx3.init()이
-            # 같은 엔진을 재사용해서 위의 무음 버그가 다시 생김
-            ref = weakref.ref(engine)
-            engine.connect("started-word", lambda **_: SKIP.is_set() and ref().stop())
-            engine.say(text)
-            engine.runAndWait()
-            engine.stop()
-            del engine
+            if STATE["voice"] == "custom":
+                try:
+                    speak_custom(text)
+                    continue
+                except Exception as exc:
+                    print(f"[TTS] 내 목소리 실패, 기본 음성으로 읽음: {exc}")
+            speak_sapi(text, voice_id)
         except Exception as exc:
             print(f"[TTS 오류] {exc}")
         finally:
@@ -157,6 +210,8 @@ CONTROLS = {
     "/clear": clear_queue,
     "/http/on": lambda: STATE.update(read_http=True),
     "/http/off": lambda: STATE.update(read_http=False),
+    "/voice/sapi": lambda: STATE.update(voice="sapi"),
+    "/voice/custom": lambda: STATE.update(voice="custom"),
 }
 
 

@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QApplication, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -79,6 +79,11 @@ class TtsPanel(QWidget):
         self.http_chk = QCheckBox("HTTP 메시지 읽기")
         self.http_chk.setChecked(self.settings.value("tts/read_http", True, type=bool))
         self.http_chk.toggled.connect(self._toggle_http)
+        self.voice_box = QComboBox()
+        self.voice_box.addItem("Windows 기본", "sapi")
+        self.voice_box.addItem("내 목소리", "custom")
+        self.voice_box.setCurrentIndex(max(0, self.voice_box.findData(self.settings.value("tts/voice", "sapi"))))
+        self.voice_box.currentIndexChanged.connect(lambda _: self._set_voice(self.voice_box.currentData()))
         self.controls = [self.pause_btn, skip_btn, clear_btn]
 
         self.log = QPlainTextEdit(readOnly=True)
@@ -98,6 +103,7 @@ class TtsPanel(QWidget):
         for b in self.controls:
             ctl.addWidget(b)
         ctl.addWidget(self.http_chk)
+        ctl.addWidget(self.voice_box)
         layout.addWidget(self.current)
         layout.addLayout(ctl)
         layout.addWidget(self.queue_list, 1)
@@ -140,6 +146,8 @@ class TtsPanel(QWidget):
         # 서버 재시작 등으로 값이 어긋나면 체크박스 기준으로 맞춤
         if healthy and data.get("read_http", True) != self.http_chk.isChecked():
             self._toggle_http(self.http_chk.isChecked())
+        if healthy and data.get("voice", "sapi") != self.voice_box.currentData():
+            self._set_voice(self.voice_box.currentData())
         self.paused = healthy and bool(data.get("paused"))
         self.pause_btn.setText("재개" if self.paused else "일시정지")
         for b in self.controls:
@@ -190,6 +198,11 @@ class TtsPanel(QWidget):
     def _toggle_http(self, on):
         self.settings.setValue("tts/read_http", on)
         reply = self._post("/http/on" if on else "/http/off", {})
+        reply.finished.connect(reply.deleteLater)
+
+    def _set_voice(self, voice):
+        self.settings.setValue("tts/voice", voice)
+        reply = self._post(f"/voice/{voice}", {})
         reply.finished.connect(reply.deleteLater)
 
     # --- 서버 제어 ---

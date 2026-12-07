@@ -34,6 +34,9 @@ r = call(port, "/clear", {})
 assert r["result"] == 2 and r["items"] == [] and server.QUEUE.unfinished_tasks == 0
 call(port, "/skip", {})
 assert server.SKIP.is_set()
+assert call(port, "/queue")["voice"] == "sapi"
+assert call(port, "/voice/custom", {})["voice"] == "custom"
+assert call(port, "/voice/sapi", {})["voice"] == "sapi"
 
 httpd.shutdown()
 print("ok")
