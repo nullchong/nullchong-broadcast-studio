@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
@@ -435,6 +435,7 @@ def dark_palette():
 
 
 def main():
+    QLoggingCategory.setFilterRules("qt.text.font.db=false")  # 폰트 OpenType 경고 숨김 (동작 영향 없음)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setPalette(dark_palette())

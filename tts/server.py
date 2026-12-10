@@ -57,7 +57,7 @@ def normalize_text(text):
     for k, v in JAMO_WORDS.items():
         text = text.replace(k, v)
     text = re.sub(r"[ㅠㅜ]", "", text)
-    text = re.sub(r"(?<=[가-힣])[ㅏ-ㅣ]+", lambda m: m[0].translate(VOWEL_STRETCH), text)
+    text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
