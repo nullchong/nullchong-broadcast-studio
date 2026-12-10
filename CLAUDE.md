@@ -21,7 +21,6 @@
   - `server.py`: TTS 서버 / `userscript.user.js`: 채팅 유저스크립트
   - `test_server.py`, `test_tts.py`: 테스트
   - `PRD.md`, `README.md`, `VOICE_CLONE.md`: 문서 (VOICE_CLONE = GPT-SoVITS 내 목소리 가이드)
-  - TEXT_RULES.md: 채팅 자음·모음 대치 규칙 (server.py 
-ormalize_text()에 적용)
-  - 내 목소리: 외부 C:\bangsong\GPT-SoVITS\go-api.bat (포트 9880) 필요. 경로 상수는 server.py 상단
+  - `TEXT_RULES.md`: 채팅 자음·모음 대치 규칙 (`server.py` `normalize_text()`에 적용)
+  - 내 목소리: GPT-SoVITS API(`C:\bangsong\GPT-SoVITS`, 포트 9880). TTS 패널에서 "내 목소리" 선택 시 `main.py`가 자동 실행·종료, 로그는 "내 목소리 (SoVITS)" 탭. 모델 경로 상수는 `server.py` 상단
 - 가상환경은 루트 `.venv` 하나만 사용

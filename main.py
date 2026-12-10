@@ -1,5 +1,6 @@
 """Broadcast Studio — 단일 창 + 사이드바 + Dock 패널 (PRD M1)."""
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -10,12 +11,14 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from notify import NotifyPanel
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QMainWindow, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
 ROOT = Path(__file__).resolve().parent
 SERVER_URL = "http://127.0.0.1:8765"
 DEFAULT_TOKEN = "change-this-local-token"  # tts/server.py TOKEN과 같아야 함
+SOVITS_URL = "http://127.0.0.1:9880"
+DEFAULT_SOVITS_DIR = r"C:\bangsong\GPT-SoVITS"  # tts/server.py SOVITS_DIR과 같아야 함
 HEALTH_INTERVAL_MS = 2000
 TIMEOUT_MS = 1500
 
@@ -84,10 +87,21 @@ class TtsPanel(QWidget):
         self.voice_box.addItem("내 목소리", "custom")
         self.voice_box.setCurrentIndex(max(0, self.voice_box.findData(self.settings.value("tts/voice", "sapi"))))
         self.voice_box.currentIndexChanged.connect(lambda _: self._set_voice(self.voice_box.currentData()))
+        # 내 목소리(GPT-SoVITS API): "내 목소리" 선택 시 자동 실행, "Windows 기본"으로 바꾸면 종료(VRAM 반환)
+        self.sovits = QProcess(self)
+        self.sovits.setProcessChannelMode(QProcess.MergedChannels)
+        self.sovits.readyReadStandardOutput.connect(self._read_sovits)
+        self.sovits.finished.connect(lambda code, _s: self._sovits_write(f"[Studio] 내 목소리 API 종료 (코드 {code})"))
+        self.sovits_label = QLabel("내 목소리: OFF")
         self.controls = [self.pause_btn, skip_btn, clear_btn]
 
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setMaximumBlockCount(2000)
+        self.sovits_log = QPlainTextEdit(readOnly=True)
+        self.sovits_log.setMaximumBlockCount(2000)
+        logs = QTabWidget()
+        logs.addTab(self.log, "TTS")
+        logs.addTab(self.sovits_log, "내 목소리 (SoVITS)")
 
         top = QHBoxLayout()
         top.addWidget(self.status, 1)
@@ -104,14 +118,16 @@ class TtsPanel(QWidget):
             ctl.addWidget(b)
         ctl.addWidget(self.http_chk)
         ctl.addWidget(self.voice_box)
+        ctl.addWidget(self.sovits_label)
         layout.addWidget(self.current)
         layout.addLayout(ctl)
         layout.addWidget(self.queue_list, 1)
-        layout.addWidget(self.log, 1)
+        layout.addWidget(logs, 1)
 
         self.timer = QTimer(self, interval=HEALTH_INTERVAL_MS, timeout=self.check_health)
         self.timer.start()
         self.check_health()
+        self._ensure_sovits(self.voice_box.currentData())
 
     # --- 헬퍼 ---
     def _own_running(self):
@@ -119,6 +135,9 @@ class TtsPanel(QWidget):
 
     def _write(self, line):
         self.log.appendPlainText(line)
+
+    def _sovits_write(self, line):
+        self.sovits_log.appendPlainText(line)
 
     def _request(self, path):
         req = QNetworkRequest(QUrl(SERVER_URL + path))
@@ -169,6 +188,7 @@ class TtsPanel(QWidget):
 
     # --- 상태 확인 (/queue가 /health 정보를 포함) ---
     def check_health(self, then=None):
+        self._check_sovits()
         reply = self.net.get(self._request("/queue"))
 
         def done():
@@ -202,8 +222,61 @@ class TtsPanel(QWidget):
 
     def _set_voice(self, voice):
         self.settings.setValue("tts/voice", voice)
+        self._ensure_sovits(voice)
         reply = self._post(f"/voice/{voice}", {})
         reply.finished.connect(reply.deleteLater)
+
+    # --- 내 목소리 API ---
+    def _sovits_running(self):
+        return self.sovits.state() != QProcess.NotRunning
+
+    def _check_sovits(self, then=None):
+        req = QNetworkRequest(QUrl(SOVITS_URL + "/docs"))
+        req.setTransferTimeout(TIMEOUT_MS)
+        reply = self.net.get(req)
+
+        def done():
+            up = reply.error() == QNetworkReply.NoError
+            reply.deleteLater()
+            state = "ON" if up else "준비 중" if self._sovits_running() else "OFF"
+            self.sovits_label.setText(f"내 목소리: {state}")
+            if then:
+                then(up)
+
+        reply.finished.connect(done)
+
+    def _ensure_sovits(self, voice):
+        if voice != "custom":
+            if self._sovits_running():
+                self._sovits_write("[Studio] 내 목소리 API 종료")
+                self.sovits.kill()
+            return
+        # 이미 떠 있으면(go-api.bat 단독 실행 포함) 새로 띄우지 않음
+        if not self._sovits_running():
+            self._check_sovits(then=lambda up: None if up or self._sovits_running() else self._spawn_sovits())
+
+    def _spawn_sovits(self):
+        root = Path(self.settings.value("tts/sovits_dir", DEFAULT_SOVITS_DIR))
+        python = root / "runtime" / "python.exe"
+        if not python.exists():
+            self._sovits_write(f"[Studio] 내 목소리 API 실행 불가: {python} 없음")
+            return
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PATH", f"{root / 'runtime'};{env.value('PATH')}")
+        env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYTHONIOENCODING", "utf-8")
+        self.sovits.setProcessEnvironment(env)
+        self.sovits.setWorkingDirectory(str(root))
+        self._sovits_write("[Studio] 내 목소리 API 시작 (약 30초 소요)")
+        self.sovits.start(str(python), ["-I", "api_v2.py", "-a", "127.0.0.1", "-p", "9880"])
+        self.sovits_label.setText("내 목소리: 준비 중")
+
+    def _read_sovits(self):
+        text = bytes(self.sovits.readAllStandardOutput()).decode("utf-8", "replace")
+        for line in text.splitlines():
+            if re.search(r'HTTP/1\.\d" [23]\d\d', line):  # 정상 요청 access log 생략, 4xx/5xx만 표시
+                continue
+            self._sovits_write(line)
 
     # --- 서버 제어 ---
     def start_server(self):
@@ -257,6 +330,9 @@ class TtsPanel(QWidget):
     def shutdown(self):
         self.timer.stop()
         self.stop_server()
+        if self._sovits_running():
+            self.sovits.kill()
+            self.sovits.waitForFinished(2000)
 
 
 class MainWindow(QMainWindow):
