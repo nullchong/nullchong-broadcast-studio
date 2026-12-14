@@ -3,9 +3,10 @@ import json
 import re
 import sys
 import time
+from urllib.parse import quote
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl, QUrlQuery
+from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
@@ -279,7 +280,7 @@ class TtsPanel(QWidget):
             return
         self.song_url = song["url"]
         self.now_playing.setText(f"재생 준비: {song['title']}")
-        req = self._request("/stream?" + QUrlQuery({"url": song["url"]}).toString(QUrl.FullyEncoded))
+        req = self._request("/stream?url=" + quote(song["url"], safe=""))
         req.setTransferTimeout(30000)  # yt-dlp 조회 수 초 걸림
         reply = self.net.get(req)
 
