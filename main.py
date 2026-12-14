@@ -141,6 +141,11 @@ class TtsPanel(QWidget):
         self.autoplay = True  # 앱 켜면 바로 신청곡 자동 재생
         self.song_url = None  # 재생(또는 준비) 중인 곡 링크
         self.song_done = set()  # 삭제 요청 보낸 곡: 목록 갱신 전 재시작 방지
+        self.songs = []  # 마지막으로 받은 신청곡 목록
+        self.song_files = {}  # 링크 → 받은 파일 경로 (실패는 None)
+        self.fetching = set()  # 다운로드 중인 링크
+        # 곡 끝나기 20초 전에 다음 곡을 미리 받아 둠
+        self.player.positionChanged.connect(self._prefetch)
         self.play_btn = QPushButton("신청곡 일시정지")
         self.play_btn.clicked.connect(self._toggle_play)
         next_btn = QPushButton("다음 곡")
@@ -223,6 +228,7 @@ class TtsPanel(QWidget):
                 it = QListWidgetItem(label)
                 it.setData(Qt.UserRole, s["url"])
                 self.song_list.addItem(it)
+        self.songs = songs
         self._song_next(songs)
 
     @staticmethod
@@ -279,26 +285,51 @@ class TtsPanel(QWidget):
             self.now_playing.setText("재생 중: -")
             return
         self.song_url = song["url"]
-        self.now_playing.setText(f"재생 준비: {song['title']}")
-        req = self._request("/stream?url=" + quote(song["url"], safe=""))
+        if song["url"] in self.song_files:  # 미리 받아 둔 곡
+            self._play(song)
+        else:
+            self.now_playing.setText(f"재생 준비: {song['title']}")
+            self._fetch(song)
+
+    def _prefetch(self, pos):
+        dur = self.player.duration()
+        if not dur or dur - pos > 20000:
+            return
+        song = next((s for s in self.songs if s["url"] not in self.song_done and s["url"] != self.song_url
+                     and s["url"] not in self.song_files), None)
+        if song:
+            self._fetch(song)
+
+    def _fetch(self, song):
+        url = song["url"]
+        if url in self.fetching:
+            return
+        self.fetching.add(url)
+        req = self._request("/stream?url=" + quote(url, safe=""))
         req.setTransferTimeout(120000)  # yt-dlp 다운로드 수 초~수십 초
         reply = self.net.get(req)
 
         def done():
             data = self._parse(reply)
             reply.deleteLater()
-            if self.song_url != song["url"]:  # 준비 중에 '다음 곡' 누름
-                return
-            if not data or not data.get("ok"):
-                self._write(f"[신청곡] 재생 실패, 건너뜀: {song['title']}")
-                self._song_done()
-                return
-            self.now_playing.setText(f"재생 중: {song['title']} ({song['nick']})")
-            self.player.setSource(QUrl.fromLocalFile(data["stream"]))
-            if self.autoplay:
-                self.player.play()
+            self.fetching.discard(url)
+            self.song_files[url] = data["stream"] if data and data.get("ok") else None
+            # 받는 동안 이 곡 차례가 됐으면 바로 재생 ('다음 곡'으로 넘겼으면 받아만 둠)
+            if self.song_url == url and self.player.source().isEmpty():
+                self._play(song)
 
         reply.finished.connect(done)
+
+    def _play(self, song):
+        path = self.song_files.pop(song["url"])
+        if not path:
+            self._write(f"[신청곡] 재생 실패, 건너뜀: {song['title']}")
+            self._song_done()
+            return
+        self.now_playing.setText(f"재생 중: {song['title']} ({song['nick']})")
+        self.player.setSource(QUrl.fromLocalFile(path))
+        if self.autoplay:
+            self.player.play()
 
     def _song_done(self):
         url, self.song_url = self.song_url, None

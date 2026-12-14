@@ -167,8 +167,12 @@ def stream_url(url):
     stream URL을 플레이어가 직접 열면 yt-dlp 전용 헤더가 빠져 403이 나서 파일로 받음."""
     import yt_dlp
     SONG_DIR.mkdir(exist_ok=True)
-    for old in SONG_DIR.iterdir():  # 한 번에 한 곡만 재생하므로 이전 곡 파일 정리
-        old.unlink(missing_ok=True)
+    # 다음 곡을 미리 받을 때 재생 중인 곡(가장 최근 파일)은 남기고 나머지 정리
+    for old in sorted(SONG_DIR.iterdir(), key=lambda f: f.stat().st_mtime)[:-1]:
+        try:
+            old.unlink()
+        except OSError:  # 플레이어가 아직 잡고 있으면 다음에 정리
+            pass
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio", "noprogress": True,
             "outtmpl": str(SONG_DIR / "%(id)s.%(ext)s")}
     with yt_dlp.YoutubeDL(opts) as ydl:
