@@ -69,7 +69,7 @@ COMMANDS_FILE = HERE / "commands.json"
 REQUESTS_FILE = HERE / "requests.json"
 CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
-SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 60, 600, 30
+SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 30
 SONG_LOCK = threading.Lock()
 
 

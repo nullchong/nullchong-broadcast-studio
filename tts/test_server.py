@@ -66,7 +66,7 @@ songs = {"짧은곡": {"title": "짧은곡", "url": "u1", "duration": 200},
 server.youtube_lookup = songs.get
 s = server.request_song
 assert s("짧은곡", "a", now=1000) == "신청곡 도착!"
-assert s("짧은곡", "a", now=1030) is None  # 1인 쿨타임
+assert s("짧은곡", "a", now=1020) is None  # 1인 쿨타임 30초
 assert s("짧은곡", "b", now=1030) == "이미 신청된 곡이에요"
 assert s("긴곡", "c", now=1030) == "10분 넘는 곡은 신청할 수 없어요"
 assert s("없음", "d", now=1030) == "신청곡을 찾지 못했어요"
