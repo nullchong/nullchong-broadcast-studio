@@ -154,7 +154,7 @@ def request_song(args, nick, now=None):
         REQUESTS["items"].append({**song, "nick": nick, "time": now})
         REQUESTS["count"] += 1
         save_requests()
-    return f"{nick}님 신청곡 '{song['title']}' 추가"
+    return "신청곡 도착!"
 
 
 def stream_url(url):
