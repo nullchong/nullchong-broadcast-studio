@@ -11,7 +11,7 @@ import weakref
 import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
 
 import pyttsx3
@@ -157,6 +157,13 @@ def request_song(args, nick, now=None):
     return f"{nick}님 신청곡 '{song['title']}' 추가"
 
 
+def stream_url(url):
+    """재생 직전에 오디오 stream URL 조회 (URL은 몇 시간 뒤 만료돼 저장하지 않음)."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio"}) as ydl:
+        return ydl.extract_info(url, download=False)["url"]
+
+
 def delete_request(url):
     with SONG_LOCK:
         before = len(REQUESTS["items"])
@@ -279,6 +286,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "service": "Nullchong TTS", "queue_size": QUEUE.qsize()})
         elif self.path == "/queue":
             self._send(200, queue_snapshot())
+        elif self.path.startswith("/stream?"):  # 신청곡 자동 재생 (PRD 4.6)
+            try:
+                url = parse_qs(urlparse(self.path).query)["url"][0]
+                self._send(200, {"ok": True, "stream": stream_url(url)})
+            except Exception as exc:
+                self._send(200, {"ok": False, "error": str(exc)})
         else:
             self._send(404, {"ok": False, "error": "not found"})
 

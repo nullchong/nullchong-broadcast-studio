@@ -5,13 +5,14 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl, QUrlQuery
 from PySide6.QtGui import QColor, QDesktopServices, QPalette
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget,
+    QMainWindow, QPlainTextEdit, QPushButton, QSlider, QTabWidget, QVBoxLayout, QWidget,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -129,8 +130,31 @@ class TtsPanel(QWidget):
         songs = QWidget()
         sl = QVBoxLayout(songs)
         sl.setContentsMargins(0, 0, 0, 0)
+        # 자동 재생: 목록 맨 위부터 재생, 끝나거나 실패하면 목록에서 지우고 다음 곡
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.mediaStatusChanged.connect(
+            lambda st: st in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia) and self._song_done())
+        self.player.errorOccurred.connect(lambda *_: self._song_done())
+        self.autoplay = False
+        self.song_url = None  # 재생(또는 준비) 중인 곡 링크
+        self.song_done = set()  # 삭제 요청 보낸 곡: 목록 갱신 전 재시작 방지
+        self.play_btn = QPushButton("신청곡 재생")
+        self.play_btn.clicked.connect(self._toggle_play)
+        next_btn = QPushButton("다음 곡")
+        next_btn.clicked.connect(self._song_done)
+        vol = QSlider(Qt.Horizontal, minimum=0, maximum=100)
+        vol.valueChanged.connect(lambda v: (self.audio.setVolume(v / 100), self.settings.setValue("tts/song_volume", v)))
+        vol.setValue(self.settings.value("tts/song_volume", 50, type=int))
+        self.audio.setVolume(vol.value() / 100)
+        self.now_playing = QLabel("재생 중: -")
+        prow = QHBoxLayout()
+        for w in (self.play_btn, next_btn, song_del, QLabel("음량"), vol):
+            prow.addWidget(w)
+        sl.addWidget(self.now_playing)
         sl.addWidget(self.song_list, 1)
-        sl.addWidget(song_del)
+        sl.addLayout(prow)
         lists = QTabWidget()
         lists.addTab(self.queue_list, "대기열")
         lists.addTab(songs, "신청곡 (더블클릭: 링크 열기)")
@@ -198,6 +222,7 @@ class TtsPanel(QWidget):
                 it = QListWidgetItem(label)
                 it.setData(Qt.UserRole, s["url"])
                 self.song_list.addItem(it)
+        self._song_next(songs)
 
     @staticmethod
     def _parse(reply):
@@ -233,6 +258,61 @@ class TtsPanel(QWidget):
             else:
                 if path == "/clear":
                     self._write(f"[Studio] 대기열 {data.get('result', 0)}건 삭제")
+                self._set_status(data)
+
+        reply.finished.connect(done)
+
+    def _toggle_play(self):
+        self.autoplay = not self.autoplay
+        self.play_btn.setText("신청곡 일시정지" if self.autoplay else "신청곡 재생")
+        if not self.autoplay:
+            self.player.pause()
+        elif self.player.playbackState() == QMediaPlayer.PausedState:
+            self.player.play()
+
+    def _song_next(self, songs):
+        if not self.autoplay or self.song_url:
+            return
+        song = next((s for s in songs if s["url"] not in self.song_done), None)
+        if not song:
+            self.now_playing.setText("재생 중: -")
+            return
+        self.song_url = song["url"]
+        self.now_playing.setText(f"재생 준비: {song['title']}")
+        req = self._request("/stream?" + QUrlQuery({"url": song["url"]}).toString(QUrl.FullyEncoded))
+        req.setTransferTimeout(30000)  # yt-dlp 조회 수 초 걸림
+        reply = self.net.get(req)
+
+        def done():
+            data = self._parse(reply)
+            reply.deleteLater()
+            if self.song_url != song["url"]:  # 준비 중에 '다음 곡' 누름
+                return
+            if not data or not data.get("ok"):
+                self._write(f"[신청곡] 재생 실패, 건너뜀: {song['title']}")
+                self._song_done()
+                return
+            self.now_playing.setText(f"재생 중: {song['title']} ({song['nick']})")
+            self.player.setSource(QUrl(data["stream"]))
+            if self.autoplay:
+                self.player.play()
+
+        reply.finished.connect(done)
+
+    def _song_done(self):
+        url, self.song_url = self.song_url, None
+        if not url:
+            return
+        self.song_done.add(url)
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.now_playing.setText("재생 중: -")
+        reply = self._post("/requests/delete", {"url": url})
+
+        def done():
+            data = self._parse(reply)
+            reply.deleteLater()
+            if data:
                 self._set_status(data)
 
         reply.finished.connect(done)
