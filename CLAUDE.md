@@ -20,6 +20,7 @@
 - `tts/`: TTS 서버·유저스크립트 (구 bangsong-chat-tts, subtree로 병합). 상세는 `tts/CLAUDE.md`
   - `server.py`: TTS 서버 / `userscript.user.js`: 채팅 유저스크립트
   - `commands.json`: 커스텀 명령어 목록 / `requests.json`: 신청곡 목록 (gitignore, yt-dlp 검색, 자동 재생은 `main.py` QMediaPlayer + 서버 `/stream`)
+  - `overlay.html`: OBS 브라우저 소스용 신청곡 오버레이 (`http://127.0.0.1:8765/overlay`)
   - `test_server.py`, `test_tts.py`: 테스트
   - `PRD.md`, `README.md`, `VOICE_CLONE.md`: 문서 (VOICE_CLONE = GPT-SoVITS 내 목소리 가이드)
   - `TEXT_RULES.md`: 채팅 자음·모음 대치 규칙 (`server.py` `normalize_text()`에 적용)

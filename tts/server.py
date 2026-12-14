@@ -31,7 +31,7 @@ QUEUE = queue.Queue()  # 모든 메시지를 FIFO 순서로 처리
 RUNNING = threading.Event()  # 해제되면 일시정지 (현재 문장은 끝까지 읽고 멈춤)
 RUNNING.set()
 SKIP = threading.Event()  # 현재 읽는 문장 건너뛰기 요청
-STATE = {"current": None, "last_received": None, "read_http": True, "voice": "sapi"}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
+STATE = {"playing": "", "current": None, "last_received": None, "read_http": True, "voice": "sapi"}  # last_received: 마지막 채팅 수신 epoch초 (Studio 테스트 제외)
 
 
 def queue_snapshot():
@@ -46,6 +46,7 @@ def queue_snapshot():
         "voice": STATE["voice"],
         "items": items,
         "requests": REQUESTS["items"],
+        "playing": STATE["playing"],  # Studio가 재생 중인 신청곡 링크 (오버레이 표시용)
     }
 
 
@@ -301,6 +302,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "service": "Nullchong TTS", "queue_size": QUEUE.qsize()})
         elif self.path == "/queue":
             self._send(200, queue_snapshot())
+        elif self.path == "/overlay":  # OBS 브라우저 소스용 신청곡 오버레이
+            data = (HERE / "overlay.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif self.path.startswith("/stream?"):  # 신청곡 자동 재생 (PRD 4.6)
             try:
                 url = parse_qs(urlparse(self.path).query)["url"][0]
@@ -311,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in CONTROLS and self.path not in ("/speak", "/requests/delete"):
+        if self.path not in CONTROLS and self.path not in ("/speak", "/requests/delete", "/requests/playing"):
             self._send(404, {"ok": False, "error": "not found"})
             return
         if self.headers.get("X-TTS-Token") != TOKEN:
@@ -327,6 +335,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "invalid body size"})
                 return
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if self.path == "/requests/playing":
+                STATE["playing"] = str(payload.get("url", ""))
+                self._send(200, queue_snapshot())
+                return
             if self.path == "/requests/delete":
                 result = delete_request(str(payload.get("url", "")))
                 self._send(200, {**queue_snapshot(), "result": result})

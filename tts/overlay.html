@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>신청곡 오버레이</title>
+<!-- OBS 브라우저 소스: http://127.0.0.1:8765/overlay (권장 500x420). 배경 투명 -->
+<style>
+  html, body { margin: 0; background: transparent; }
+  body { font-family: "Pretendard", "Malgun Gothic", sans-serif; color: #fff; padding: 12px; }
+  .card { background: rgb(18, 18, 28); border-radius: 16px; padding: 16px 18px;
+          box-shadow: 0 4px 18px rgba(0, 0, 0, .35); max-width: 476px; }
+  .label { font-size: 13px; letter-spacing: .08em; color: #ff8fb7; font-weight: 700; }
+  .now { margin: 6px 0 2px; font-size: 22px; font-weight: 700; }
+  .nick { font-size: 14px; color: #b9b9cc; }
+  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  hr { border: 0; border-top: 1px solid rgba(255, 255, 255, .12); margin: 12px 0 10px; }
+  ol { list-style: none; margin: 6px 0 0; padding: 0; }
+  li { display: flex; gap: 10px; font-size: 16px; padding: 4px 0; }
+  li .n { color: #ff8fb7; font-weight: 700; min-width: 1.2em; }
+  li .t { flex: 1; }
+  li .nick { flex: none; max-width: 30%; }
+  .more, .empty { font-size: 14px; color: #b9b9cc; margin-top: 4px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="label">♪ NOW PLAYING</div>
+  <div id="now" class="now one">-</div>
+  <div id="nowNick" class="nick one"></div>
+  <hr>
+  <div class="label">다음 곡</div>
+  <ol id="list"></ol>
+  <div id="more" class="more hidden"></div>
+  <div id="empty" class="empty">!신청곡 제목 또는 링크로 신청</div>
+</div>
+<script>
+  const MAX = 5;
+  const $ = (id) => document.getElementById(id);
+
+  // 제목·닉네임은 채팅/유튜브에서 온 값이라 textContent로만 넣음 (HTML 해석 금지)
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    e.className = cls;
+    e.textContent = text;
+    return e;
+  }
+
+  function render(data) {
+    const songs = data.requests || [];
+    const now = songs.find((s) => s.url === data.playing);
+    $("now").textContent = now ? now.title : "-";
+    $("nowNick").textContent = now ? `신청: ${now.nick}` : "";
+    const rest = songs.filter((s) => s !== now);
+    $("list").replaceChildren(...rest.slice(0, MAX).map((s, i) => {
+      const li = el("li", "", "");
+      li.append(el("span", "n", i + 1), el("span", "t one", s.title), el("span", "nick one", s.nick));
+      return li;
+    }));
+    $("more").textContent = `+ ${rest.length - MAX}곡 더`;
+    $("more").classList.toggle("hidden", rest.length <= MAX);
+    $("empty").classList.toggle("hidden", rest.length > 0);
+  }
+
+  async function poll() {
+    try {
+      render(await (await fetch("/queue", { cache: "no-store" })).json());
+    } catch (e) { /* 서버 꺼짐: 마지막 화면 유지 */ }
+  }
+  poll();
+  setInterval(poll, 2000);
+</script>
+</body>
+</html>

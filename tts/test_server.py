@@ -79,6 +79,9 @@ server.REQUESTS["items"] = server.REQUESTS["items"][:1]
 server.REQUESTS["count"] = server.SONG_DAILY_MAX
 assert s("새곡", "e", now=1030) == "오늘 신청곡이 마감됐어요"
 assert call(port, "/queue")["requests"][0]["url"] == "u1"
+assert call(port, "/requests/playing", {"url": "u1"})["playing"] == "u1"
+with urllib.request.urlopen(f"http://127.0.0.1:{port}/overlay") as r:
+    assert b"NOW PLAYING" in r.read() and "text/html" in r.headers["Content-Type"]
 assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
 
 httpd.shutdown()
