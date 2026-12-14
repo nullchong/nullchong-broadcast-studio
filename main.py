@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
 from PySide6.QtWidgets import (
@@ -121,7 +121,20 @@ class TtsPanel(QWidget):
         ctl.addWidget(self.sovits_label)
         layout.addWidget(self.current)
         layout.addLayout(ctl)
-        layout.addWidget(self.queue_list, 1)
+        # 신청곡 (tts/PRD.md 4.6): 더블클릭 = 링크 열기
+        self.song_list = QListWidget()
+        self.song_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
+        song_del = QPushButton("선택 곡 삭제")
+        song_del.clicked.connect(self._delete_song)
+        songs = QWidget()
+        sl = QVBoxLayout(songs)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(self.song_list, 1)
+        sl.addWidget(song_del)
+        lists = QTabWidget()
+        lists.addTab(self.queue_list, "대기열")
+        lists.addTab(songs, "신청곡 (더블클릭: 링크 열기)")
+        layout.addWidget(lists, 1)
         layout.addWidget(logs, 1)
 
         self.timer = QTimer(self, interval=HEALTH_INTERVAL_MS, timeout=self.check_health)
@@ -176,6 +189,15 @@ class TtsPanel(QWidget):
         if labels != [self.queue_list.item(n).text() for n in range(self.queue_list.count())]:
             self.queue_list.clear()
             self.queue_list.addItems(labels)
+        songs = data.get("requests", []) if healthy else []
+        song_labels = [f"{s['title']} ({s['duration'] // 60}:{s['duration'] % 60:02d}) - {s['nick']} "
+                       f"{time.strftime('%H:%M', time.localtime(s['time']))}" for s in songs]
+        if song_labels != [self.song_list.item(n).text() for n in range(self.song_list.count())]:
+            self.song_list.clear()
+            for label, s in zip(song_labels, songs):
+                it = QListWidgetItem(label)
+                it.setData(Qt.UserRole, s["url"])
+                self.song_list.addItem(it)
 
     @staticmethod
     def _parse(reply):
@@ -211,6 +233,20 @@ class TtsPanel(QWidget):
             else:
                 if path == "/clear":
                     self._write(f"[Studio] 대기열 {data.get('result', 0)}건 삭제")
+                self._set_status(data)
+
+        reply.finished.connect(done)
+
+    def _delete_song(self):
+        it = self.song_list.currentItem()
+        if not it:
+            return
+        reply = self._post("/requests/delete", {"url": it.data(Qt.UserRole)})
+
+        def done():
+            data = self._parse(reply)
+            reply.deleteLater()
+            if data:
                 self._set_status(data)
 
         reply.finished.connect(done)

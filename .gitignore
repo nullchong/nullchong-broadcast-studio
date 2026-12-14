@@ -2,3 +2,4 @@
 __pycache__/
 .env
 studio.ini
+tts/requests.json

@@ -45,5 +45,36 @@ assert n("헐ㅠㅠ") == "헐" and n("ㅁㄴㅇㄹ") == ""
 assert n("캬ㅑㅑㅑ") == "캬아아아" == n("캬ㅏㅏㅏ") and n("눈나ㅏㅏㅏ") == "눈나아아아" and n("ㅔㅔ") == "에에"
 assert call(port, "/speak", {"text": "ㅠㅠ"})["queued"] is False
 
+# 커스텀 명령어 (4.5)
+import tempfile
+from pathlib import Path
+tmp = Path(tempfile.mkdtemp())
+server.COMMANDS_FILE = tmp / "commands.json"
+server.COMMANDS_FILE.write_text('{"!따라해": {"reply": "$nick: $args", "cooldown": 3}}', encoding="utf-8")
+c = server.custom_command
+assert c("!따라해 $nick 해봐", "늘춍", now=100) == "늘춍: $nick 해봐"  # 치환 결과는 재치환 안 함
+assert c("!따라해 또", "늘춍", now=101) == ""  # 쿨타임 중
+assert c("!따라해 또", "늘춍", now=104) == "늘춍: 또" and c("!없는명령 hi", "a") is None
+server.COMMANDS_FILE.write_text("{깨짐", encoding="utf-8")
+assert c("!따라해 x", "a", now=999) is None  # 파일 깨지면 일반 채팅
+
+# 신청곡 (4.6) — 조회는 가짜로 대체
+server.REQUESTS_FILE = tmp / "requests.json"
+server.REQUESTS.update(date="", count=0, items=[])
+songs = {"짧은곡": {"title": "짧은곡", "url": "u1", "duration": 200},
+         "긴곡": {"title": "긴곡", "url": "u2", "duration": 700}}
+server.youtube_lookup = songs.get
+s = server.request_song
+assert s("짧은곡", "a", now=1000) == "a님 신청곡 '짧은곡' 추가"
+assert s("짧은곡", "a", now=1030) is None  # 1인 쿨타임
+assert s("짧은곡", "b", now=1030) == "이미 신청된 곡이에요"
+assert s("긴곡", "c", now=1030) == "10분 넘는 곡은 신청할 수 없어요"
+assert s("없음", "d", now=1030) == "신청곡을 찾지 못했어요"
+assert json.loads(server.REQUESTS_FILE.read_text(encoding="utf-8"))["items"][0]["nick"] == "a"
+server.REQUESTS["count"] = server.SONG_DAILY_MAX
+assert s("새곡", "e", now=1030) == "오늘 신청곡이 마감됐어요"
+assert call(port, "/queue")["requests"][0]["url"] == "u1"
+assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
+
 httpd.shutdown()
 print("ok")

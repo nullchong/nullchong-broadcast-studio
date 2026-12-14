@@ -1,6 +1,7 @@
 import io
 import json
 import queue
+import random
 import re
 import tempfile
 import threading
@@ -44,6 +45,7 @@ def queue_snapshot():
         "read_http": STATE["read_http"],
         "voice": STATE["voice"],
         "items": items,
+        "requests": REQUESTS["items"],
     }
 
 
@@ -60,6 +62,114 @@ def normalize_text(text):
     text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
     return re.sub(r"\s+", " ", text).strip()
+
+HERE = Path(__file__).resolve().parent
+COMMANDS_FILE = HERE / "commands.json"
+REQUESTS_FILE = HERE / "requests.json"
+CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
+SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
+SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 60, 600, 30
+SONG_LOCK = threading.Lock()
+
+
+def load_commands():
+    """commands.json을 매번 읽음 (재시작 없이 수정 반영). 없거나 깨지면 기능 끔."""
+    try:
+        data = json.loads(COMMANDS_FILE.read_text(encoding="utf-8"))
+        return {k.lower(): v for k, v in data.items() if isinstance(v, dict) and v.get("reply")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def custom_command(raw, nick, now=None):
+    """등록된 !명령어면 읽을 문구, 쿨타임 중이면 "", 명령어가 아니면 None (PRD 4.5)."""
+    name, _, args = raw.partition(" ")
+    cmd = load_commands().get(name.lower())
+    if not cmd:
+        return None
+    now = time.time() if now is None else now
+    if now - CMD_LAST.get(name.lower(), -1e9) < float(cmd.get("cooldown", 3)):
+        return ""
+    CMD_LAST[name.lower()] = now
+    reply = random.choice(str(cmd["reply"]).split("||"))
+    # 한 번에 치환 → 치환 결과 안의 $는 다시 치환되지 않음
+    return re.sub(r"\$(nick|args)", lambda m: nick if m[1] == "nick" else args.strip(), reply).strip()
+
+
+def load_requests():
+    try:
+        return json.loads(REQUESTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"date": "", "count": 0, "items": []}
+
+REQUESTS = load_requests()
+
+
+def save_requests():
+    REQUESTS_FILE.write_text(json.dumps(REQUESTS, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def youtube_lookup(query):
+    """링크면 그 영상, 아니면 제목 검색 첫 결과. {"title","url","duration"} 또는 None."""
+    import yt_dlp  # 신청곡 쓸 때만 로드 (서버 시작 빠르게)
+    target = query if re.match(r"https?://", query) else f"ytsearch1:{query}"
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+        info = ydl.extract_info(target, download=False)
+    if info and "entries" in info:
+        info = next(iter(info["entries"] or []), None)
+    if not info:
+        return None
+    return {"title": info.get("title", "?"), "url": info.get("webpage_url") or target,
+            "duration": int(info.get("duration") or 0)}
+
+
+def request_song(args, nick, now=None):
+    """!신청곡 처리. 읽을 문구 반환, 쿨타임 중이면 None (PRD 4.6). 조회가 느려 스레드에서 호출."""
+    now = time.time() if now is None else now
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    with SONG_LOCK:
+        if now - SONG_LAST.get(nick, -1e9) < SONG_COOLDOWN:
+            return None
+        if REQUESTS["date"] != today:
+            REQUESTS.update(date=today, count=0)
+        if REQUESTS["count"] >= SONG_DAILY_MAX:
+            return "오늘 신청곡이 마감됐어요"
+        if not args.strip():
+            return "신청곡 뒤에 링크나 제목을 적어주세요"
+        SONG_LAST[nick] = now
+    try:
+        song = youtube_lookup(args.strip())
+    except Exception as exc:
+        print(f"[신청곡] 조회 실패: {exc}")
+        song = None
+    if not song:
+        return "신청곡을 찾지 못했어요"
+    if song["duration"] > SONG_MAX_SECONDS:
+        return "10분 넘는 곡은 신청할 수 없어요"
+    with SONG_LOCK:
+        if any(i["url"] == song["url"] for i in REQUESTS["items"]):
+            return "이미 신청된 곡이에요"
+        if REQUESTS["count"] >= SONG_DAILY_MAX:
+            return "오늘 신청곡이 마감됐어요"
+        REQUESTS["items"].append({**song, "nick": nick, "time": now})
+        REQUESTS["count"] += 1
+        save_requests()
+    return f"{nick}님 신청곡 '{song['title']}' 추가"
+
+
+def delete_request(url):
+    with SONG_LOCK:
+        before = len(REQUESTS["items"])
+        REQUESTS["items"] = [i for i in REQUESTS["items"] if i["url"] != url]
+        save_requests()
+        return before - len(REQUESTS["items"])
+
+
+def enqueue_song(args, nick, platform):
+    reply = request_song(args, nick)
+    if reply:
+        QUEUE.put({"text": normalize_text(reply), "platform": platform, "nickname": nick})
+
 
 def clear_queue():
     with QUEUE.mutex:
@@ -173,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in CONTROLS and self.path != "/speak":
+        if self.path not in CONTROLS and self.path not in ("/speak", "/requests/delete"):
             self._send(404, {"ok": False, "error": "not found"})
             return
         if self.headers.get("X-TTS-Token") != TOKEN:
@@ -189,28 +299,36 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": "invalid body size"})
                 return
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            raw = str(payload.get("text", "")).strip()
+            if self.path == "/requests/delete":
+                result = delete_request(str(payload.get("url", "")))
+                self._send(200, {**queue_snapshot(), "result": result})
+                return
+            raw =str(payload.get("text", "")).strip()
             if not raw:
                 self._send(400, {"ok": False, "error": "empty text"})
                 return
-            text = normalize_text(raw)
-            if not text:  # 'ㅠㅠ'처럼 읽을 글자가 없는 채팅은 조용히 무시
-                self._send(202, {"ok": True, "queued": False, "queue_size": QUEUE.qsize()})
-                return
-            # 메시지 길이 제한은 비정상적인 대량 입력 방지용이며, 정상 채팅은 그대로 읽음
-            if len(text) > 1000:
-                text = text[:1000]
             platform = payload.get("platform", "unknown")
+            skipped = {"ok": True, "queued": False, "queue_size": QUEUE.qsize()}
             if platform == "http" and not STATE["read_http"]:
-                self._send(202, {"ok": True, "queued": False, "queue_size": QUEUE.qsize()})
+                self._send(202, skipped)
                 return
             if platform != "studio":
                 STATE["last_received"] = time.time()
-            QUEUE.put({
-                "text": text,
-                "platform": platform,
-                "nickname": payload.get("nickname", "")
-            })
+            nick = str(payload.get("nickname", "")).strip() or "시청자"
+            name, _, args = raw.partition(" ")
+            if name == "!신청곡":  # 조회가 수 초 걸려 응답은 스레드가 나중에 대기열에 넣음
+                threading.Thread(target=enqueue_song, args=(args, nick, platform), daemon=True).start()
+                self._send(202, skipped)
+                return
+            reply = custom_command(raw, nick) if raw.startswith("!") else None
+            if reply is not None:
+                raw = reply
+            text = normalize_text(raw)
+            if not text:  # 'ㅠㅠ'·쿨타임 중 명령어처럼 읽을 글자가 없으면 조용히 무시
+                self._send(202, skipped)
+                return
+            # 메시지 길이 제한은 비정상적인 대량 입력 방지용이며, 정상 채팅은 그대로 읽음
+            QUEUE.put({"text": text[:1000], "platform": platform, "nickname": nick})
             self._send(202, {"ok": True, "queued": True, "queue_size": QUEUE.qsize()})
         except Exception as exc:
             self._send(400, {"ok": False, "error": str(exc)})
