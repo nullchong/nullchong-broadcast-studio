@@ -1,3 +1,3 @@
 pyttsx3>=2.90,<3.0
 PySide6>=6.7,<7
-yt-dlp
+yt-dlp[default]  # yt-dlp-ejs 포함 (유튜브 JS challenge 해결, Deno 필요)
