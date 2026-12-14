@@ -138,10 +138,10 @@ class TtsPanel(QWidget):
         self.player.mediaStatusChanged.connect(
             lambda st: st in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia) and self._song_done())
         self.player.errorOccurred.connect(lambda *_: self._song_done())
-        self.autoplay = False
+        self.autoplay = True  # 앱 켜면 바로 신청곡 자동 재생
         self.song_url = None  # 재생(또는 준비) 중인 곡 링크
         self.song_done = set()  # 삭제 요청 보낸 곡: 목록 갱신 전 재시작 방지
-        self.play_btn = QPushButton("신청곡 재생")
+        self.play_btn = QPushButton("신청곡 일시정지")
         self.play_btn.clicked.connect(self._toggle_play)
         next_btn = QPushButton("다음 곡")
         next_btn.clicked.connect(self._song_done)
@@ -281,7 +281,7 @@ class TtsPanel(QWidget):
         self.song_url = song["url"]
         self.now_playing.setText(f"재생 준비: {song['title']}")
         req = self._request("/stream?url=" + quote(song["url"], safe=""))
-        req.setTransferTimeout(30000)  # yt-dlp 조회 수 초 걸림
+        req.setTransferTimeout(120000)  # yt-dlp 다운로드 수 초~수십 초
         reply = self.net.get(req)
 
         def done():
@@ -294,7 +294,7 @@ class TtsPanel(QWidget):
                 self._song_done()
                 return
             self.now_playing.setText(f"재생 중: {song['title']} ({song['nick']})")
-            self.player.setSource(QUrl(data["stream"]))
+            self.player.setSource(QUrl.fromLocalFile(data["stream"]))
             if self.autoplay:
                 self.player.play()
 

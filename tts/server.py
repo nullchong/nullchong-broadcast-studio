@@ -152,16 +152,27 @@ def request_song(args, nick, now=None):
         if REQUESTS["count"] >= SONG_DAILY_MAX:
             return "오늘 신청곡이 마감됐어요"
         REQUESTS["items"].append({**song, "nick": nick, "time": now})
+        # 조회 시간이 곡마다 달라(링크 빠름, 제목 검색 느림) 끝난 순서 ≠ 신청 순서 → 신청 시각 기준 FIFO
+        REQUESTS["items"].sort(key=lambda i: i["time"])
         REQUESTS["count"] += 1
         save_requests()
     return "신청곡 도착!"
 
 
+SONG_DIR = Path(tempfile.gettempdir()) / "nullchong_songs"
+
+
 def stream_url(url):
-    """재생 직전에 오디오 stream URL 조회 (URL은 몇 시간 뒤 만료돼 저장하지 않음)."""
+    """재생 직전에 오디오를 임시 파일로 받아 경로 반환.
+    stream URL을 플레이어가 직접 열면 yt-dlp 전용 헤더가 빠져 403이 나서 파일로 받음."""
     import yt_dlp
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio"}) as ydl:
-        return ydl.extract_info(url, download=False)["url"]
+    SONG_DIR.mkdir(exist_ok=True)
+    for old in SONG_DIR.iterdir():  # 한 번에 한 곡만 재생하므로 이전 곡 파일 정리
+        old.unlink(missing_ok=True)
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio", "noprogress": True,
+            "outtmpl": str(SONG_DIR / "%(id)s.%(ext)s")}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return ydl.prepare_filename(ydl.extract_info(url, download=True))
 
 
 def delete_request(url):

@@ -71,6 +71,11 @@ assert s("짧은곡", "b", now=1030) == "이미 신청된 곡이에요"
 assert s("긴곡", "c", now=1030) == "10분 넘는 곡은 신청할 수 없어요"
 assert s("없음", "d", now=1030) == "신청곡을 찾지 못했어요"
 assert json.loads(server.REQUESTS_FILE.read_text(encoding="utf-8"))["items"][0]["nick"] == "a"
+songs["늦게신청"] = {"title": "늦게신청", "url": "u3", "duration": 100}
+songs["먼저신청"] = {"title": "먼저신청", "url": "u4", "duration": 100}
+s("늦게신청", "f", now=1050); s("먼저신청", "g", now=1040)  # 먼저 신청했지만 조회가 늦게 끝남
+assert [i["url"] for i in server.REQUESTS["items"]] == ["u1", "u4", "u3"]
+server.REQUESTS["items"] = server.REQUESTS["items"][:1]
 server.REQUESTS["count"] = server.SONG_DAILY_MAX
 assert s("새곡", "e", now=1030) == "오늘 신청곡이 마감됐어요"
 assert call(port, "/queue")["requests"][0]["url"] == "u1"
