@@ -58,7 +58,7 @@ def normalize_text(text):
         text = text.replace(k, v)
     text = re.sub(r"ㅋ+", lambda m: "크" * min(len(m[0]), 4), text)
     text = re.sub(r"ㅎ+", lambda m: "흐" * min(len(m[0]), 4), text)
-    text = re.sub(r"[ㅠㅜ]", "", text)
+    text = re.sub(r"[ㅠㅜ]+", lambda m: "우" * min(len(m[0]), 4), text)
     text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
     return re.sub(r"\s+", " ", text).strip()
@@ -324,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
             if reply is not None:
                 raw = reply
             text = normalize_text(raw)
-            if not text:  # 'ㅠㅠ'·쿨타임 중 명령어처럼 읽을 글자가 없으면 조용히 무시
+            if not text:  # 'ㅁㄴㅇㄹ'·쿨타임 중 명령어처럼 읽을 글자가 없으면 조용히 무시
                 self._send(202, skipped)
                 return
             # 메시지 길이 제한은 비정상적인 대량 입력 방지용이며, 정상 채팅은 그대로 읽음
