@@ -47,15 +47,15 @@ def queue_snapshot():
     }
 
 
-JAMO_WORDS = {"ㄷㄷ": "덜덜", "ㄱㄱ": "고고", "ㅇㅇ": "응응", "ㄹㅇ": "리얼", "ㄱㄷ": "기달"}
+JAMO_WORDS = {"ㄷㄷ": "덜덜", "ㄱㄱ": "고고", "ㅇㅇ": "응응", "ㄹㅇ": "리얼", "ㄱㄷ": "기달", "ㅎㅇ": "하이"}
 VOWEL_STRETCH = str.maketrans("ㅏㅑㅓㅕㅗㅛㅡㅣㅐㅔ", "아아어어오오으이애에")
 
 def normalize_text(text):
     """채팅 자음·모음 낱자를 읽을 수 있게 변환 (규칙: tts/TEXT_RULES.md)."""
-    text = re.sub(r"ㅋ+", lambda m: "크" * min(len(m[0]), 4), text)
-    text = re.sub(r"ㅎ+", lambda m: "흐" * min(len(m[0]), 4), text)
     for k, v in JAMO_WORDS.items():
         text = text.replace(k, v)
+    text = re.sub(r"ㅋ+", lambda m: "크" * min(len(m[0]), 4), text)
+    text = re.sub(r"ㅎ+", lambda m: "흐" * min(len(m[0]), 4), text)
     text = re.sub(r"[ㅠㅜ]", "", text)
     text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
