@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nullchong weflab Chat TTS
 // @namespace    nullchong-local-tts
-// @version      0.2.0
+// @version      0.2.1
 // @description  위플랩 채팅을 로컬 TTS 서버로 전달하는 초기 수집기
 // @match        *://*/*
 // @run-at       document-idle
@@ -44,16 +44,27 @@
         if (input.textContent !== text) input.textContent = text;
       }
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      setTimeout(() => button.click(), 200);
+      pendingClick = button;  // 다음 틱에 전송 (React 반영 대기)
     };
-    setInterval(() => {
-      if (outbox.length) return typeAndSend(outbox.shift());  // 2초에 한 줄씩 (도배 방지)
+    let pendingClick = null, odd = false;
+    const tick = () => {
+      if (pendingClick) { pendingClick.click(); pendingClick = null; return; }
+      if ((odd = !odd)) return;  // 1초 틱 → 2초에 한 번 동작 (도배 방지)
+      if (outbox.length) return typeAndSend(outbox.shift());
       GM_xmlhttpRequest({
         method: "GET",
         url: SERVER.replace("/speak", "/chat?platform=" + encodeURIComponent(sender.platform)),
         onload: (r) => { try { outbox.push(...JSON.parse(r.responseText).messages); } catch (e) { /* 서버 꺼짐 */ } }
       });
-    }, 2000);
+    };
+    // 창이 최소화되면 크롬이 페이지 타이머를 1분 간격까지 늦춤 → Worker 타이머는 안 늦춰지므로 그걸로 틱을 받음
+    try {
+      const w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"])));
+      w.onmessage = tick;
+    } catch (e) {
+      console.warn("[늘춍 TTS] Worker 생성 실패, 일반 타이머 사용 (최소화 시 느려짐):", e);
+      setInterval(tick, 1000);
+    }
     console.log("[늘춍 TTS] 채팅 전송기 로드 완료:", sender.platform);
     return;
   }
