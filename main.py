@@ -169,7 +169,7 @@ class TtsPanel(QWidget):
 
         self.timer = QTimer(self, interval=HEALTH_INTERVAL_MS, timeout=self.check_health)
         self.timer.start()
-        self.check_health()
+        self.start_server()  # 실행 시 자동 시작 (이미 떠 있으면 연결만)
         self._ensure_sovits(self.voice_box.currentData())
 
     # --- 헬퍼 ---

@@ -2,7 +2,7 @@
 ## 통합 방송 운영 소프트웨어 — PRD
 
 - 프로젝트명: Broadcast Studio
-- 문서 버전: 0.7
+- 문서 버전: 0.8
 - 개발 환경: Windows 11 / Python / PySide6
 - UI 형태: 단일 창 + 사이드바 + Dock 패널
 - 첫 번째 편입 모듈: TTS Bot (`tts/`, 구 bangsong-chat-tts를 git 이력째 병합)
@@ -105,7 +105,7 @@ TTS 자체 기능(수집·후원·입장·OBS)은 `tts/PRD.md`에서 관리한�
 ## 5.2 TTS 패널 기능
 
 1단계 (기존 API만 사용 — `tts/` 코드 변경 없음):
-- 서버 시작 / 정지 (`QProcess`, 루트 `.venv` Python으로 `tts/server.py` 실행)
+- 서버 시작 / 정지 (`QProcess`, 루트 `.venv` Python으로 `tts/server.py` 실행). 앱 실행 시 자동 시작 (이미 떠 있으면 연결만)
 - `/health` 주기 확인 → 상태 표시 (ON / OFF / 응답 없음)
 - 테스트 문장 입력 → `/speak` 전송
 - 서버 stdout/stderr 로그 표시
@@ -213,3 +213,4 @@ API 추가는 `tts/server.py` 수정 커밋으로 분리하며, 기존 `/health`
 | 0.5 | 2026-12-06 | 방송 시작 알림에 치지직 링크 추가 |
 | 0.6 | 2026-12-07 | 방송 시작 알림 플랫폼별 전송 체크박스 추가 |
 | 0.7 | 2026-12-10 | TTS 패널: 내 목소리 선택 시 GPT-SoVITS API 자동 실행·종료, 로그 탭 분리(TTS / 내 목소리) |
+| 0.8 | 2026-12-16 | 앱 실행 시 TTS 서버 자동 시작 |
