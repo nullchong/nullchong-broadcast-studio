@@ -1,13 +1,14 @@
 """Broadcast Studio — 단일 창 + 사이드바 + Dock 패널 (PRD M1)."""
 import json
 import re
+import signal
 import sys
 import time
 from urllib.parse import quote
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPalette, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
@@ -592,9 +593,38 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setPalette(dark_palette())
-    win = MainWindow()
-    win.show()
-    sys.exit(app.exec())
+    # 터미널 Ctrl+C: 창을 닫아 서버까지 정리 (타이머로 파이썬이 신호를 받을 틈을 줌)
+    signal.signal(signal.SIGINT, lambda *_: app.closeAllWindows())
+    restart, term_keys = [], []
+
+    def do_restart():
+        restart.append(1)
+        app.closeAllWindows()
+
+    def poll():  # 터미널 Ctrl+R은 스레드가 쌓고 메인 스레드가 처리
+        if term_keys:
+            term_keys.clear()
+            do_restart()
+
+    QTimer(app, interval=200, timeout=poll).start()
+    if sys.platform == "win32" and sys.stdin and sys.stdin.isatty():
+        import msvcrt
+        import threading
+
+        def read_keys():
+            while True:
+                if msvcrt.getwch() == "\x12":  # Ctrl+R
+                    term_keys.append(1)
+
+        threading.Thread(target=read_keys, daemon=True).start()
+    while True:
+        restart.clear()
+        win = MainWindow()
+        QShortcut(QKeySequence("Ctrl+R"), win, do_restart)
+        win.show()
+        code = app.exec()
+        if not restart:
+            sys.exit(code)
 
 
 if __name__ == "__main__":
