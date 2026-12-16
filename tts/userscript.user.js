@@ -34,14 +34,26 @@
     const outbox = [];
     // 치지직: 최소화 상태에선 입력창(<pre contenteditable>)이 값을 못 받음 → 페이지 채팅 웹소켓으로 직접 보냄
     // 페이지가 보내는 채팅 프레임(cmd 3101)을 틀로 저장해 msg만 바꿔 재전송. 그래서 팝업 열고 한 번은 직접 채팅해야 함
-    // ponytail: 재연결 시 sid가 바뀌면 틀이 낡음 → 다시 한 번 직접 채팅하면 갱신됨
-    let wsSock = null, wsTemplate = null, wsTid = 0, origSend = null;
+    // 재접속(방송 재시작 등)은 cmd 100/10100을 보고 cid·sid를 자동 갱신
+    let wsSock = null, wsTemplate = null, wsTid = 0, origSend = null, wsLive = null;
     if (sender.ws) {
       const WS = unsafeWindow.WebSocket;
       origSend = WS.prototype.send;
       WS.prototype.send = function (data) {
         try {
           const j = JSON.parse(data);
+          if (j.cmd === 100) {  // 접속(방송 재시작 시 cid·sid 바뀜) → 최신 소켓·cid·sid로 틀 갱신
+            const sock = this;
+            sock.addEventListener("message", (e) => {
+              try {
+                const r = JSON.parse(e.data);
+                if (r.cmd === 10100 && r.bdy?.sid) {
+                  wsSock = sock; wsLive = { cid: j.cid, sid: r.bdy.sid };
+                  console.log("[늘춍 TTS] 채팅 재접속 감지, 틀 갱신:", wsLive.cid);
+                }
+              } catch (err) { /* 무시 */ }
+            });
+          }
           if (j.cmd === 3101) {
             if (wsSock !== this) this.addEventListener("message", (e) => {  // 전송 결과 확인용 (실패 원인 로그)
               if (/"cmd":13101/.test(e.data) && !/"retCode":0[,}]/.test(e.data)) console.warn("[늘춍 TTS] 치지직 전송 거부:", e.data);
@@ -56,6 +68,7 @@
       if (wsTemplate && wsSock?.readyState === 1) {
         const f = JSON.parse(JSON.stringify(wsTemplate));
         f.bdy.msg = text; f.bdy.msgTime = Date.now();
+        if (wsLive) Object.assign(f, wsLive);  // 틀 저장 후 재접속했으면 새 cid·sid 사용
         f.tid = 1000000 + (++wsTid);  // tid 재사용하면 치지직이 거부. 페이지 번호(1,2,3…)와 안 겹치게 별도 대역 사용
         console.log("[늘춍 TTS] 웹소켓 전송:", text, "tid", f.tid);
         return origSend.call(wsSock, JSON.stringify(f));  // 직접 전송 (내 프레임이 틀을 덮어쓰지 않게)
