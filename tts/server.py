@@ -68,6 +68,7 @@ HERE = Path(__file__).resolve().parent
 COMMANDS_FILE = HERE / "commands.json"
 REQUESTS_FILE = HERE / "requests.json"
 CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
+CHAT_OUT = {}  # 플랫폼 → 방송 채팅으로 보낼 문구 목록 ("chat": true 명령어, 유저스크립트가 GET /chat 으로 가져감)
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
 SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 30
 SONG_LOCK = threading.Lock()
@@ -302,6 +303,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "service": "Nullchong TTS", "queue_size": QUEUE.qsize()})
         elif self.path == "/queue":
             self._send(200, queue_snapshot())
+        elif self.path.startswith("/chat?"):  # 숲·치지직 채팅창 유저스크립트가 보낼 문구를 가져감
+            platform = parse_qs(urlparse(self.path).query).get("platform", [""])[0]
+            self._send(200, {"ok": True, "messages": CHAT_OUT.pop(platform, [])})
         elif self.path == "/overlay":  # OBS 브라우저 소스용 신청곡 오버레이
             data = (HERE / "overlay.html").read_bytes()
             self.send_response(200)
@@ -361,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(202, skipped)
                 return
             reply = custom_command(raw, nick) if raw.startswith("!") else None
+            if reply and load_commands().get(name.lower(), {}).get("chat"):  # TTS 대신 방송 채팅으로 답함
+                CHAT_OUT.setdefault(platform, []).append(reply)
+                self._send(202, skipped)
+                return
             if reply is not None:
                 raw = reply
             text = normalize_text(raw)

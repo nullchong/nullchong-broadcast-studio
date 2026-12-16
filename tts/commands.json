@@ -1,3 +1,4 @@
 {
- "!인사": {"reply": "$nick님 안녕||어서와 $nick님", "cooldown": 3}
+ "!인사": {"reply": "$nick님 안녕||어서와 $nick님", "cooldown": 3},
+ "!디코": {"reply": "디스코드 https://discord.gg/3TyxEwc87", "cooldown": 10, "chat": true}
 }
