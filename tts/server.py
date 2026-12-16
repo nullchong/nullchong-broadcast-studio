@@ -55,6 +55,7 @@ VOWEL_STRETCH = str.maketrans("ㅏㅑㅓㅕㅗㅛㅡㅣㅐㅔ", "아아어어오
 
 def normalize_text(text):
     """채팅 자음·모음 낱자를 읽을 수 있게 변환 (규칙: tts/TEXT_RULES.md)."""
+    text = re.sub(r"https?://\S+|discord\.gg/\S+|www\.\S+", " 링크 ", text)
     for k, v in JAMO_WORDS.items():
         text = text.replace(k, v)
     text = re.sub(r"ㅋ+", lambda m: "크" * min(len(m[0]), 4), text)
