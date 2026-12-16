@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Nullchong weflab Chat TTS
 // @namespace    nullchong-local-tts
-// @version      0.2.1
+// @version      0.3.0
 // @description  위플랩 채팅을 로컬 TTS 서버로 전달하는 초기 수집기
 // @match        *://*/*
-// @run-at       document-idle
+// @run-at       document-start
 // @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
 // @connect      127.0.0.1
 // ==/UserScript==
 
@@ -26,12 +27,32 @@
   // 플랫폼 이름은 위플랩에서 들어오는 이름(PLATFORM_NAMES)과 같아야 함
   const SENDERS = {
     "dashboard.sooplive.com": { platform: "SOOP", input: "#write_area", button: "#btn_send" },
-    "chzzk.naver.com": { platform: "치지직", input: '[placeholder^="채팅을 입력"]', button: "#send_chat_or_donate" }
+    "chzzk.naver.com": { platform: "치지직", input: '[placeholder^="채팅을 입력"]', button: "#send_chat_or_donate", ws: true }
   };
   const sender = SENDERS[location.hostname];
   if (sender) {
     const outbox = [];
+    // 치지직: 최소화 상태에선 입력창(<pre contenteditable>)이 값을 못 받음 → 페이지 채팅 웹소켓으로 직접 보냄
+    // 페이지가 보내는 채팅 프레임(cmd 3101)을 틀로 저장해 msg만 바꿔 재전송. 그래서 팝업 열고 한 번은 직접 채팅해야 함
+    // ponytail: 재연결 시 sid가 바뀌면 틀이 낡음 → 다시 한 번 직접 채팅하면 갱신됨
+    let wsSock = null, wsTemplate = null;
+    if (sender.ws) {
+      const WS = unsafeWindow.WebSocket, origSend = WS.prototype.send;
+      WS.prototype.send = function (data) {
+        try {
+          const j = JSON.parse(data);
+          if (j.cmd === 3101) { wsTemplate = j; wsSock = this; console.log("[늘춍 TTS] 채팅 틀 저장 완료 (최소화 전송 가능)"); }
+        } catch (e) { /* 채팅 프레임 아님 */ }
+        return origSend.call(this, data);
+      };
+    }
     const typeAndSend = (text) => {
+      if (wsTemplate && wsSock?.readyState === 1) {
+        const f = JSON.parse(JSON.stringify(wsTemplate));
+        f.bdy.msg = text; f.bdy.msgTime = Date.now();
+        return wsSock.send(JSON.stringify(f));
+      }
+      if (sender.ws) console.warn("[늘춍 TTS] 채팅 틀 없음 → 입력창으로 전송 (최소화 시 실패). 팝업에서 한 번 직접 채팅하세요");
       const input = document.querySelector(sender.input);
       const button = document.querySelector(sender.button);
       if (!input || !button) return console.warn("[늘춍 TTS] 채팅 입력창을 못 찾음:", sender);
@@ -41,14 +62,17 @@
       } else {  // contenteditable: 에디터가 알아채도록 실제 입력처럼 넣고, 안 되면 직접 넣음
         document.getSelection().selectAllChildren(input);
         document.execCommand("insertText", false, text);
-        if (input.textContent !== text) input.textContent = text;
+        if (input.textContent !== text) input.textContent = text;  // 최소화 시 execCommand 실패 → 직접 넣음
       }
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      // 치지직 <pre contenteditable>은 InputEvent(data 포함)여야 입력으로 인식
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
       pendingClick = button;  // 다음 틱에 전송 (React 반영 대기)
     };
     let pendingClick = null, odd = false;
     const tick = () => {
-      if (pendingClick) { pendingClick.click(); pendingClick = null; return; }
+      if (pendingClick) {
+        pendingClick.click(); pendingClick = null; return;
+      }
       if ((odd = !odd)) return;  // 1초 틱 → 2초에 한 번 동작 (도배 방지)
       if (outbox.length) return typeAndSend(outbox.shift());
       GM_xmlhttpRequest({
@@ -61,6 +85,7 @@
     try {
       const w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"])));
       w.onmessage = tick;
+      console.log("[늘춍 TTS] Worker 타이머 사용");
     } catch (e) {
       console.warn("[늘춍 TTS] Worker 생성 실패, 일반 타이머 사용 (최소화 시 느려짐):", e);
       setInterval(tick, 1000);
@@ -142,6 +167,8 @@
     }
   });
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  // document-start라 body가 아직 없을 수 있음
+  const start = () => observer.observe(document.body, { childList: true, subtree: true });
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
   console.log("[늘춍 TTS] 수집기 로드 완료. CHAT_SELECTOR와 TARGET_HOST 설정을 확인하세요.");
 })();
