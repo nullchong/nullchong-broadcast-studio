@@ -1,4 +1,6 @@
 {
  "!인사": {"reply": "$nick님 안녕||어서와 $nick님", "cooldown": 3},
- "!디코": {"reply": "디스코드 https://discord.gg/3TyxEwc87", "cooldown": 10, "chat": true}
+ "!디코": {"reply": "디스코드 https://discord.gg/3TyxEwc87", "cooldown": 10, "chat": true},
+ "!늘춍": {"reply": "$nick님이 늘춍을 불렀어요!||늘춍 여기 있어요~||불렀어요 $nick님?", "cooldown": 5},
+ "!소개": {"reply": "늘춍 방송에 오신 걸 환영해요! 게임도 하고 개발도 해요! 하고싶은걸 함 청년!! 디코는 !디코 / 팔로우와 즐겨찾기 부탁드려요 >_<", "cooldown": 10, "chat": true}
 }
