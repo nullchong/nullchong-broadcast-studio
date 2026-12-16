@@ -59,6 +59,8 @@ assert c("!따라해 또", "늘춍", now=104) == "늘춍: 또" and c("!없는명
 server.COMMANDS_FILE.write_text('{"!디코": {"reply": "링크", "chat": true}}', encoding="utf-8")
 assert call(port, "/speak", {"text": "!디코", "platform": "SOOP"})["queued"] is False  # TTS로 안 읽음
 assert server.CHAT_OUT.pop("SOOP") == ["링크"]
+server.COMMANDS_FILE.write_text('{"!a": {"reply": "같음"}, "!b": {"same": "!a"}, "!c": {"same": "!없음"}}', encoding="utf-8")
+assert server.load_commands()["!b"]["reply"] == "같음" and "!c" not in server.load_commands()  # same = 다른 명령어 답 공유
 server.COMMANDS_FILE.write_text("{깨짐", encoding="utf-8")
 assert c("!따라해 x", "a", now=999) is None  # 파일 깨지면 일반 채팅
 

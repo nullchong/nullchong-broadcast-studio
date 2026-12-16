@@ -1,6 +1,15 @@
 {
  "!인사": {"reply": "$nick님 안녕||어서와 $nick님", "cooldown": 3},
  "!디코": {"reply": "디스코드 https://discord.gg/3TyxEwc87", "cooldown": 10, "chat": true},
- "!늘춍": {"reply": "$nick님이 늘춍을 불렀어요!||늘춍 여기 있어요~||불렀어요 $nick님?", "cooldown": 5},
- "!소개": {"reply": "늘춍 방송에 오신 걸 환영해요! 게임도 하고 개발도 해요! 하고싶은걸 함 청년!! 디코는 !디코 / 팔로우와 즐겨찾기 부탁드려요 >_<", "cooldown": 10, "chat": true}
+ "!링크": {"reply": "늘춍의 보물창고는..!! https://nullchong.github.io/", "cooldown": 10, "chat": true},
+ "!늘춍": {"reply": "늘춍 방송에 오신 걸 환영해요! 게임도 하고 개발도 해요! 하고싶은걸 함 청년!! 더 알고 싶다면 !링크 / 팔로우와 즐겨찾기 부탁드려요 >_<", "cooldown": 10, "chat": true},
+ "!늙춍": {"reply": "늘춍은 젊고 파릇파릇하다애요...", "cooldown": 10, "chat": true},
+ "!일정": {"reply": "월화수목금일 20:30, 게릴라 방송도 해요 >_<", "cooldown": 10, "chat": true},
+ "!유튜브": {"reply": "https://www.youtube.com/@nullchong", "cooldown": 10, "chat": true},
+ "!인스타": {"reply": "업서요 히히", "cooldown": 10, "chat": true},
+ "!트위터": {"reply": "없다!!", "cooldown": 10, "chat": true},
+ "!규칙": {"reply": "늘춍 방송은 부모님도 같이 들을 수 있는 방송을 지향합니다!", "cooldown": 10, "chat": true},
+ "!공지": {"same": "!규칙"},
+ "!게임": {"reply": "[지금 하는 게임 소개]", "cooldown": 10, "chat": true},
+ "!명령어": {"reply": "!늘춍 !링크 !디코 !일정 !유튜브 !규칙 !게임 !신청곡 !인사", "cooldown": 10, "chat": true}
 }

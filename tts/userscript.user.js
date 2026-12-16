@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nullchong weflab Chat TTS
 // @namespace    nullchong-local-tts
-// @version      0.3.0
+// @version      0.3.2
 // @description  위플랩 채팅을 로컬 TTS 서버로 전달하는 초기 수집기
 // @match        *://*/*
 // @run-at       document-start
@@ -35,13 +35,19 @@
     // 치지직: 최소화 상태에선 입력창(<pre contenteditable>)이 값을 못 받음 → 페이지 채팅 웹소켓으로 직접 보냄
     // 페이지가 보내는 채팅 프레임(cmd 3101)을 틀로 저장해 msg만 바꿔 재전송. 그래서 팝업 열고 한 번은 직접 채팅해야 함
     // ponytail: 재연결 시 sid가 바뀌면 틀이 낡음 → 다시 한 번 직접 채팅하면 갱신됨
-    let wsSock = null, wsTemplate = null;
+    let wsSock = null, wsTemplate = null, wsTid = 0, origSend = null;
     if (sender.ws) {
-      const WS = unsafeWindow.WebSocket, origSend = WS.prototype.send;
+      const WS = unsafeWindow.WebSocket;
+      origSend = WS.prototype.send;
       WS.prototype.send = function (data) {
         try {
           const j = JSON.parse(data);
-          if (j.cmd === 3101) { wsTemplate = j; wsSock = this; console.log("[늘춍 TTS] 채팅 틀 저장 완료 (최소화 전송 가능)"); }
+          if (j.cmd === 3101) {
+            if (wsSock !== this) this.addEventListener("message", (e) => {  // 전송 결과 확인용 (실패 원인 로그)
+              if (/"cmd":13101/.test(e.data) && !/"retCode":0[,}]/.test(e.data)) console.warn("[늘춍 TTS] 치지직 전송 거부:", e.data);
+            });
+            wsTemplate = j; wsSock = this; console.log("[늘춍 TTS] 채팅 틀 저장 완료 (최소화 전송 가능)");
+          }
         } catch (e) { /* 채팅 프레임 아님 */ }
         return origSend.call(this, data);
       };
@@ -50,7 +56,9 @@
       if (wsTemplate && wsSock?.readyState === 1) {
         const f = JSON.parse(JSON.stringify(wsTemplate));
         f.bdy.msg = text; f.bdy.msgTime = Date.now();
-        return wsSock.send(JSON.stringify(f));
+        f.tid = 1000000 + (++wsTid);  // tid 재사용하면 치지직이 거부. 페이지 번호(1,2,3…)와 안 겹치게 별도 대역 사용
+        console.log("[늘춍 TTS] 웹소켓 전송:", text, "tid", f.tid);
+        return origSend.call(wsSock, JSON.stringify(f));  // 직접 전송 (내 프레임이 틀을 덮어쓰지 않게)
       }
       if (sender.ws) console.warn("[늘춍 TTS] 채팅 틀 없음 → 입력창으로 전송 (최소화 시 실패). 팝업에서 한 번 직접 채팅하세요");
       const input = document.querySelector(sender.input);

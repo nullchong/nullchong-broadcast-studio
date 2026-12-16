@@ -79,6 +79,7 @@ def load_commands():
     """commands.json을 매번 읽음 (재시작 없이 수정 반영). 없거나 깨지면 기능 끔."""
     try:
         data = json.loads(COMMANDS_FILE.read_text(encoding="utf-8"))
+        data = {k: data.get(v["same"], v) if isinstance(v, dict) and "same" in v else v for k, v in data.items()}  # {"same": "!일정"} = 그 명령어와 같은 답
         return {k.lower(): v for k, v in data.items() if isinstance(v, dict) and v.get("reply")}
     except (OSError, ValueError, AttributeError):
         return {}
