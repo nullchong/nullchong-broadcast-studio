@@ -136,9 +136,12 @@ class TtsPanel(QWidget):
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
+        # 소스가 비어 있으면(다음 곡 다운로드 대기 중) 이전 곡 stop/비우기에서 늦게 온 신호 → 무시
+        # (안 막으면 받는 중인 곡이 재생 전에 삭제됨)
         self.player.mediaStatusChanged.connect(
-            lambda st: st in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia) and self._song_done())
-        self.player.errorOccurred.connect(lambda *_: self._song_done())
+            lambda st: st in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia)
+            and not self.player.source().isEmpty() and self._song_done())
+        self.player.errorOccurred.connect(lambda *_: not self.player.source().isEmpty() and self._song_done())
         self.autoplay = True  # 앱 켜면 바로 신청곡 자동 재생
         self.song_url = None  # 재생(또는 준비) 중인 곡 링크
         self.song_done = set()  # 삭제 요청 보낸 곡: 목록 갱신 전 재시작 방지
