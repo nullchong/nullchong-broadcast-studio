@@ -247,6 +247,10 @@ def speak_custom(text):
             for ep, path in (("set_gpt_weights", GPT_WEIGHTS), ("set_sovits_weights", SOVITS_WEIGHTS)):
                 urlopen(f"{SOVITS_URL}/{ep}?" + urlencode({"weights_path": str(path)}), timeout=120).read()
             _custom_loaded = True
+        # 이모지가 있으면 SoVITS가 400 → 빼고 읽음 (이모지만 있으면 생략)
+        text = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]", "", text).strip()
+        if not text:
+            return
         # 문장부호 없는 채팅은 끝을 올려 읽는 경향이 있어 마침표를 붙여 평서문으로 읽힘
         if not text.rstrip().endswith((".", "!", "?", "~")):
             text = text.rstrip() + "."
