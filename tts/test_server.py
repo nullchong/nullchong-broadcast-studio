@@ -1,6 +1,7 @@
 """대기열 API 검증 (음성 worker 없이 HTTP만). 실행: python tts/test_server.py"""
 import json
 import threading
+import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -56,6 +57,8 @@ c = server.custom_command
 assert c("!따라해 $nick 해봐", "늘춍", now=100) == "늘춍: $nick 해봐"  # 치환 결과는 재치환 안 함
 assert c("!따라해 또", "늘춍", now=101) == ""  # 쿨타임 중
 assert c("!따라해 또", "늘춍", now=104) == "늘춍: 또" and c("!없는명령 hi", "a") is None
+server.COMMANDS_FILE.write_text('{"!금연": {"reply": "D+$days(2026-11-04)"}}', encoding="utf-8")
+assert c("!금연", "a", now=time.mktime((2026, 12, 20, 12, 0, 0, 0, 0, -1))) == "D+47"
 server.COMMANDS_FILE.write_text('{"!디코": {"reply": "링크", "chat": true}}', encoding="utf-8")
 assert call(port, "/speak", {"text": "!디코", "platform": "SOOP"})["queued"] is False  # TTS로 안 읽음
 assert server.CHAT_OUT.pop("SOOP") == ["링크"]

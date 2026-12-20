@@ -13,6 +13,6 @@
  "!게임": {"reply": "클로드코드", "cooldown": 10, "chat": true},
  "!허접": {"reply": "허접아이다..||늘춍을 지칭하는 말..?", "cooldown": 10, "chat": true},
  "!멍청이": {"reply": "뜌땨이||진짜임 ㅇㅇ", "cooldown": 10, "chat": true},
- "!금연": {"reply": "금연 일자는 바로바로", "cooldown": 10, "chat": true},
+ "!금연": {"reply": "금연 D+$days(2026-11-04)일차!", "cooldown": 10, "chat": true},
  "!명령어": {"reply": "!늘춍 !링크 !디코 !일정 !유튜브 !규칙 !게임 !신청곡 !인사 !팔로우 !허접 !멍청이 !금연", "cooldown": 10, "chat": true}
 }

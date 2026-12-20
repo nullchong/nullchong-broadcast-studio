@@ -98,7 +98,10 @@ def custom_command(raw, nick, now=None):
     CMD_LAST[name.lower()] = now
     reply = random.choice(str(cmd["reply"]).split("||"))
     # 한 번에 치환 → 치환 결과 안의 $는 다시 치환되지 않음
-    return re.sub(r"\$(nick|args)", lambda m: nick if m[1] == "nick" else args.strip(), reply).strip()
+    # $days(2026-11-04) = 그 날을 1일로 친 오늘 일수 (예: 금연 D+)
+    sub = {"nick": nick, "args": args.strip()}
+    return re.sub(r"\$(nick|args|days\((\d{4}-\d{2}-\d{2})\))",
+                  lambda m: str(follow_days(m[2], now)) if m[2] else sub[m[1]], reply).strip()
 
 
 def load_requests():
