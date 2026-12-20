@@ -92,3 +92,10 @@ assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
 
 httpd.shutdown()
 print("ok")
+
+# !팔로우 일수 계산 (오늘 팔로우 = 1일째)
+import time
+t0 = time.mktime(time.strptime("2024-01-01", "%Y-%m-%d"))
+assert server.follow_days("2024-01-01 12:00:00", now=t0 + 3600) == 1
+assert server.follow_days("2024-01-01 12:00:00", now=t0 + 86400 * 9 + 3600) == 10
+print("follow ok")

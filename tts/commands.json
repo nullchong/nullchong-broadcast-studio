@@ -10,6 +10,9 @@
  "!트위터": {"reply": "없다!!", "cooldown": 10, "chat": true},
  "!규칙": {"reply": "늘춍 방송은 부모님도 같이 들을 수 있는 방송을 지향합니다!", "cooldown": 10, "chat": true},
  "!공지": {"same": "!규칙"},
- "!게임": {"reply": "[지금 하는 게임 소개]", "cooldown": 10, "chat": true},
- "!명령어": {"reply": "!늘춍 !링크 !디코 !일정 !유튜브 !규칙 !게임 !신청곡 !인사", "cooldown": 10, "chat": true}
+ "!게임": {"reply": "클로드코드", "cooldown": 10, "chat": true},
+ "!허접": {"reply": "허접아이다..||늘춍을 지칭하는 말..?", "cooldown": 10, "chat": true},
+ "!멍청이": {"reply": "뜌땨이||진짜임 ㅇㅇ", "cooldown": 10, "chat": true},
+ "!금연": {"reply": "금연 일자는 바로바로", "cooldown": 10, "chat": true},
+ "!명령어": {"reply": "!늘춍 !링크 !디코 !일정 !유튜브 !규칙 !게임 !신청곡 !인사 !팔로우 !허접 !멍청이 !금연", "cooldown": 10, "chat": true}
 }

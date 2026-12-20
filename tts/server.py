@@ -12,7 +12,7 @@ import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pyttsx3
 
@@ -204,6 +204,46 @@ def enqueue_song(args, nick, platform):
         QUEUE.put({"text": normalize_text(reply), "platform": platform, "nickname": nick})
 
 
+def follow_days(follow_date, now=None):
+    """치지직 followDate("2024-01-01 12:00:00") → 오늘 포함 일수."""
+    start = time.mktime(time.strptime(follow_date[:10], "%Y-%m-%d"))
+    now = time.time() if now is None else now
+    return int((now - start) // 86400) + 1
+
+
+def chzzk_follow_reply(nick):
+    """!팔로우: 스트리머 관리 API에서 닉네임으로 팔로우 날짜 조회. 설정은 루트 studio.ini."""
+    import configparser
+    ini = configparser.ConfigParser(interpolation=None)
+    ini.read(HERE.parent / "studio.ini", encoding="utf-8")
+    cid = re.search(r"live/([0-9a-f]{32})", ini.get("notify", "live_url_chzzk", fallback=""))
+    aut, ses = ini.get("chzzk", "nid_aut", fallback=""), ini.get("chzzk", "nid_ses", fallback="")
+    if not (cid and aut and ses):
+        return f"{nick}님, 팔로우 조회 설정이 안 돼 있어요"
+    # ponytail: 앞 10페이지(1000명)만 훑음, 팔로워가 많아지면 페이지 수 늘릴 것
+    for page in range(10):
+        req = Request(f"https://api.chzzk.naver.com/manage/v1/channels/{cid[1]}/followers?"
+                      + urlencode({"page": page, "size": 100, "userNickname": nick}),
+                      headers={"Cookie": f"NID_AUT={aut}; NID_SES={ses}", "User-Agent": "Mozilla/5.0"})
+        data = json.loads(urlopen(req, timeout=10).read())["content"]["data"]
+        for f in data:
+            if f["user"]["nickname"] == nick:
+                date = f["following"]["followDate"]
+                return f"{nick}님은 {date[:10]}부터 {follow_days(date)}일째 팔로우 중이에요!"
+        if len(data) < 100:
+            break
+    return f"{nick}님은 팔로우 기록이 없어요"
+
+
+def enqueue_follow(nick, platform):
+    try:
+        reply = chzzk_follow_reply(nick)
+    except Exception as exc:
+        print("팔로우 조회 실패:", exc)
+        reply = f"{nick}님, 팔로우 조회에 실패했어요"
+    CHAT_OUT.setdefault(platform, []).append(reply)
+
+
 def clear_queue():
     with QUEUE.mutex:
         dropped = len(QUEUE.queue)
@@ -380,6 +420,13 @@ class Handler(BaseHTTPRequestHandler):
             name, _, args = raw.partition(" ")
             if name == "!신청곡":  # 조회가 수 초 걸려 응답은 스레드가 나중에 대기열에 넣음
                 threading.Thread(target=enqueue_song, args=(args, nick, platform), daemon=True).start()
+                self._send(202, skipped)
+                return
+            if name == "!팔로우":  # 치지직만 지원, API 조회라 스레드 (숲은 팔로우 날짜 조회 API가 없음)
+                if platform == "치지직":
+                    threading.Thread(target=enqueue_follow, args=(nick, platform), daemon=True).start()
+                else:
+                    CHAT_OUT.setdefault(platform, []).append("팔로우 조회는 치지직에서만 돼요!")
                 self._send(202, skipped)
                 return
             reply = custom_command(raw, nick) if raw.startswith("!") else None
