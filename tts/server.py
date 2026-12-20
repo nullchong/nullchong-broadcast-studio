@@ -364,8 +364,8 @@ class Handler(BaseHTTPRequestHandler):
             messages = CHAT_OUT.pop(platform, [])
             SENT_CHAT[:] = (SENT_CHAT + messages)[-20:]
             self._send(200, {"ok": True, "messages": messages})
-        elif self.path == "/overlay":  # OBS 브라우저 소스용 신청곡 오버레이
-            data = (HERE / "overlay.html").read_bytes()
+        elif self.path in ("/overlay", "/quit"):  # OBS 브라우저 소스용 신청곡 / 금연 오버레이
+            data = (HERE / ("overlay.html" if self.path == "/overlay" else "quit.html")).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))

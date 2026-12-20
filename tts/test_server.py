@@ -91,6 +91,8 @@ assert call(port, "/queue")["requests"][0]["url"] == "u1"
 assert call(port, "/requests/playing", {"url": "u1"})["playing"] == "u1"
 with urllib.request.urlopen(f"http://127.0.0.1:{port}/overlay") as r:
     assert b"NOW PLAYING" in r.read() and "text/html" in r.headers["Content-Type"]
+with urllib.request.urlopen(f"http://127.0.0.1:{port}/quit") as r:
+    assert "금연".encode() in r.read()
 assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
 
 httpd.shutdown()

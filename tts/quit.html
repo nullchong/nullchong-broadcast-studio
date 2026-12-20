@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>금연 오버레이</title>
+<!-- OBS 브라우저 소스: http://127.0.0.1:8765/quit (권장 460x400). 배경 투명. 명단 수정 후 OBS에서 "현재 페이지 새로 고침" -->
+<style>
+  html, body { margin: 0; background: transparent; }
+  body { font-family: "Pretendard", "Malgun Gothic", sans-serif; color: #fff; padding: 12px; }
+  .card { background: rgba(18, 12, 20, .82); border-radius: 16px; padding: 16px 20px;
+          box-shadow: 0 4px 18px rgba(0, 0, 0, .35); max-width: 420px;
+          border: 2px solid #ff5a7a; }
+  .label { font-size: 13px; letter-spacing: .08em; color: #ff8fb7; font-weight: 700; }
+  .row { display: flex; align-items: baseline; gap: 12px; }
+  .name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d { font-weight: 800; font-variant-numeric: tabular-nums; color: #ff8fb7; }
+  .host { margin: 6px 0 2px; font-size: 26px; font-weight: 800; }
+  .host .d { font-size: 30px; }
+  hr { border: 0; border-top: 1px solid rgba(255, 255, 255, .12); margin: 12px 0 8px; }
+  ol { list-style: none; margin: 6px 0 0; padding: 0; }
+  li { font-size: 18px; padding: 3px 0; }
+  li .name { color: #eee; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="label">🚭 금연 챌린지</div>
+  <div id="host" class="row host"></div>
+  <hr>
+  <div class="label">함께하는 시청자</div>
+  <ol id="list"></ol>
+</div>
+<script>
+  // 명단: [이름, 금연 시작일]. 시작일을 1일로 침 (서버 $days와 같은 계산). 맨 위가 방장
+  const PEOPLE = [
+    ["늘춍", "2026-11-04"],
+    ["개쩌는루피", "2026-12-20"],
+    ["숲속쑥색숙소소속석선숙씨", "2026-12-08"],
+    ["광클신", "2026-12-08"],
+    ["덩어리1호", "2026-12-10"],
+    ["이브잉", "2026-12-14"],
+  ];
+
+  function days(start) {
+    const [y, m, d] = start.split("-").map(Number);
+    const t = new Date();
+    return Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(y, m - 1, d)) / 864e5) + 1;
+  }
+
+  function row(tag, name, start) {
+    const e = document.createElement(tag);
+    e.className = "row";
+    const n = document.createElement("span");
+    n.className = "name";
+    n.textContent = name;
+    const d = document.createElement("span");
+    d.className = "d";
+    d.textContent = `D+${days(start)}`;
+    e.append(n, d);
+    return e;
+  }
+
+  function render() {
+    const [host, ...rest] = PEOPLE;
+    document.getElementById("host").replaceChildren(...row("div", ...host).childNodes);
+    // 오래 참은 순으로 정렬
+    const sorted = [...rest].sort((a, b) => a[1].localeCompare(b[1]));
+    document.getElementById("list").replaceChildren(...sorted.map(([n, s]) => row("li", n, s)));
+  }
+  render();
+  setInterval(render, 60000);  // 자정 넘어가면 일수 갱신
+</script>
+</body>
+</html>
