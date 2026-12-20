@@ -70,6 +70,7 @@ COMMANDS_FILE = HERE / "commands.json"
 REQUESTS_FILE = HERE / "requests.json"
 CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
 CHAT_OUT = {}  # 플랫폼 → 방송 채팅으로 보낼 문구 목록 ("chat": true 명령어, 유저스크립트가 GET /chat 으로 가져감)
+SENT_CHAT = []  # 최근 방송 채팅으로 보낸 문구 (채팅창에 되돌아오면 읽지 않음)
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
 SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 30
 SONG_LOCK = threading.Lock()
@@ -191,7 +192,13 @@ def delete_request(url):
         return before - len(REQUESTS["items"])
 
 
+SONG_GUIDE = "!신청곡 유튜브링크 로 곡을 신청할 수 있어요!"
+
+
 def enqueue_song(args, nick, platform):
+    if not args.strip():  # 링크 없이 !신청곡 → 방송 채팅으로 사용법 안내
+        CHAT_OUT.setdefault(platform, []).append(SONG_GUIDE)
+        return
     reply = request_song(args, nick)
     if reply:
         QUEUE.put({"text": normalize_text(reply), "platform": platform, "nickname": nick})
@@ -311,7 +318,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, queue_snapshot())
         elif self.path.startswith("/chat?"):  # 숲·치지직 채팅창 유저스크립트가 보낼 문구를 가져감
             platform = parse_qs(urlparse(self.path).query).get("platform", [""])[0]
-            self._send(200, {"ok": True, "messages": CHAT_OUT.pop(platform, [])})
+            messages = CHAT_OUT.pop(platform, [])
+            SENT_CHAT[:] = (SENT_CHAT + messages)[-20:]
+            self._send(200, {"ok": True, "messages": messages})
         elif self.path == "/overlay":  # OBS 브라우저 소스용 신청곡 오버레이
             data = (HERE / "overlay.html").read_bytes()
             self.send_response(200)
@@ -365,6 +374,9 @@ class Handler(BaseHTTPRequestHandler):
             if platform != "studio":
                 STATE["last_received"] = time.time()
             nick = str(payload.get("nickname", "")).strip() or "시청자"
+            if raw in SENT_CHAT:  # 봇이 보낸 답장이 채팅창에 되돌아온 것 → 읽지도 명령어 처리도 안 함
+                self._send(202, skipped)
+                return
             name, _, args = raw.partition(" ")
             if name == "!신청곡":  # 조회가 수 초 걸려 응답은 스레드가 나중에 대기열에 넣음
                 threading.Thread(target=enqueue_song, args=(args, nick, platform), daemon=True).start()
