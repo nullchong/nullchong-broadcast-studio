@@ -258,6 +258,8 @@ class TtsPanel(QWidget):
                 it.setData(Qt.UserRole, s["url"])
                 self.song_list.addItem(it)
         self.songs = songs
+        # 서버 목록에서 빠진 곡은 잊음: 안 그러면 같은 곡을 재신청하거나 즐겨찾기로 넣어도 영영 건너뜀
+        self.song_done &= {s["url"] for s in songs}
         # 오버레이용: 실제 재생 중인 곡을 서버에 알림 (서버 재시작에도 다시 맞춰짐)
         playing = "" if self.player.source().isEmpty() else (self.song_url or "")
         if healthy and data.get("playing", "") != playing:
