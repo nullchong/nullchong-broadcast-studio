@@ -19,7 +19,7 @@
 - `main.py`: Broadcast Studio 데스크톱 앱
 - `notify.py`: 디스코드 웹훅 방송 알림 모듈 (M3)
 - `songs.py`: 신청곡 패널 (목록, 자동 재생, 즐겨찾기). 서버 상태는 `TtsPanel` 조회 결과를 `apply_snapshot()`으로 받음
-- `studio_api.py`: 로컬 TTS 서버 요청 함수 (TTS, 신청곡 패널 공용)
+- `studio_api.py`: 로컬 TTS 서버 요청 함수 (TTS, 신청곡 패널 공용). 버튼 결과 툴팁 `flash()`와 오류 이유 `reply_error()`도 여기
 - `test_main.py`: 앱 테스트
 - `studio.ini`: 로컬 설정 (gitignore, 비밀값 포함 가능)
 - `requirements.txt`: 의존성

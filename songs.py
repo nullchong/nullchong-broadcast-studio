@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from studio_api import api_post, api_post_quiet, api_request, parse_reply
+from studio_api import api_post, api_post_quiet, api_request, flash, parse_reply, reply_error
 
 # Google Material Icons (Apache 2.0) 24px path
 ICON_PATHS = {
@@ -74,8 +74,8 @@ class SongPanel(QWidget):
         # 신청곡 목록: 더블클릭 = 링크 열기
         self.song_list = QListWidget()
         self.song_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
-        song_del = QPushButton(icon=material_icon("delete"), toolTip="선택 곡 삭제")
-        song_del.clicked.connect(self._delete_song)
+        self.song_del = QPushButton(icon=material_icon("delete"), toolTip="선택 곡 삭제")
+        self.song_del.clicked.connect(self._delete_song)
         # 자동 재생: 목록 맨 위부터 재생, 끝나거나 실패하면 목록에서 지우고 다음 곡
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
@@ -96,8 +96,8 @@ class SongPanel(QWidget):
         self.player.positionChanged.connect(self._prefetch)
         self.play_btn = QPushButton(icon=material_icon("pause"), toolTip="신청곡 일시정지")
         self.play_btn.clicked.connect(self._toggle_play)
-        next_btn = QPushButton(icon=material_icon("skip_next"), toolTip="다음 곡")
-        next_btn.clicked.connect(lambda: self._song_done())
+        self.next_btn = QPushButton(icon=material_icon("skip_next"), toolTip="다음 곡")
+        self.next_btn.clicked.connect(lambda: self._song_done(btn=self.next_btn))
         # 재생 모드: 한 번 재생(끝나면 삭제) / 전체 반복(끝나면 맨 뒤로) / 한 곡 반복(무한 루프)
         self.mode_box = QComboBox()
         for icon, label, key in (("play_arrow", "한 번 재생", "once"), ("repeat", "전체 반복", "all"),
@@ -107,8 +107,8 @@ class SongPanel(QWidget):
         self.mode_box.currentIndexChanged.connect(lambda _: self._set_mode())
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(self.settings.value("tts/song_mode", "once"))))
         self._set_mode()
-        fav_btn = QPushButton(icon=material_icon("star"), toolTip="즐겨찾기 추가")
-        fav_btn.clicked.connect(self._add_fav)
+        self.fav_btn = QPushButton(icon=material_icon("star"), toolTip="즐겨찾기 추가")
+        self.fav_btn.clicked.connect(self._add_fav)
         vol = QSlider(Qt.Horizontal, minimum=0, maximum=100, singleStep=1, pageStep=1)
         vol.setMinimumWidth(100)
         vol.setMaximumWidth(150)
@@ -122,7 +122,7 @@ class SongPanel(QWidget):
         self.audio.setVolume(vol.value() / 100)
         self.now_playing = QLabel("재생 중: -")
         prow = QHBoxLayout()
-        for w in (self.play_btn, next_btn, self.mode_box, fav_btn, song_del, vol_icon, vol_num, vol):
+        for w in (self.play_btn, self.next_btn, self.mode_box, self.fav_btn, self.song_del, vol_icon, vol_num, vol):
             prow.addWidget(w)
         prow.addStretch()
         songs = QWidget()
@@ -140,13 +140,13 @@ class SongPanel(QWidget):
         self.fav_list = QListWidget()
         self.fav_list.itemDoubleClicked.connect(lambda it: self._song_post(
             "/requests/add", self.favs[self.fav_list.row(it)]))
-        fav_del = QPushButton("즐겨찾기 해제")
-        fav_del.clicked.connect(self._del_fav)
+        self.fav_del = QPushButton("즐겨찾기 해제")
+        self.fav_del.clicked.connect(self._del_fav)
         favs = QWidget()
         fl = QVBoxLayout(favs)
         fl.setContentsMargins(0, 0, 0, 0)
         fl.addWidget(self.fav_list, 1)
-        fl.addWidget(fav_del)
+        fl.addWidget(self.fav_del)
         self._show_favs()
 
         tabs = QTabWidget()
@@ -238,9 +238,11 @@ class SongPanel(QWidget):
         if self.autoplay:
             self.player.play()
 
-    def _song_done(self, failed=False):
+    def _song_done(self, failed=False, btn=None):
         url, self.song_url = self.song_url, None
         if not url:
+            if btn:
+                flash(btn, "재생 중인 곡 없음")
             return
         self.song_done.add(url)
         self.player.stop()
@@ -248,11 +250,11 @@ class SongPanel(QWidget):
         self.now_playing.setText("재생 중: -")
         # 전체 반복이면 맨 뒤로 (재생 실패한 곡은 무한 반복 막으려고 삭제)
         if self.mode_box.currentData() == "all" and not failed:
-            self._song_post("/requests/requeue", {"url": url}, lambda: self.song_done.discard(url))
+            self._song_post("/requests/requeue", {"url": url}, lambda: self.song_done.discard(url), btn)
         else:
-            self._song_post("/requests/delete", {"url": url})
+            self._song_post("/requests/delete", {"url": url}, btn=btn)
 
-    def _song_post(self, path, payload, before=None):
+    def _song_post(self, path, payload, before=None, btn=None):
         reply = api_post(self.net, self.settings, path, payload)
 
         def done():
@@ -260,6 +262,8 @@ class SongPanel(QWidget):
             reply.deleteLater()
             if before:
                 before()
+            if btn:
+                flash(btn, None if data else reply_error(reply) or "응답 해석 실패")
             if data:
                 self.apply_snapshot(data)
 
@@ -267,8 +271,10 @@ class SongPanel(QWidget):
 
     def _delete_song(self):
         it = self.song_list.currentItem()
-        if it:
-            self._song_post("/requests/delete", {"url": it.data(Qt.UserRole)})
+        if not it:
+            flash(self.song_del, "곡을 선택하세요")
+            return
+        self._song_post("/requests/delete", {"url": it.data(Qt.UserRole)}, btn=self.song_del)
 
     def _show_favs(self):
         self.settings.setValue("tts/favorites", json.dumps(self.favs, ensure_ascii=False))
@@ -278,12 +284,20 @@ class SongPanel(QWidget):
     def _add_fav(self):
         it = self.song_list.currentItem()
         song = it and next((s for s in self.songs if s["url"] == it.data(Qt.UserRole)), None)
-        if song and all(f["url"] != song["url"] for f in self.favs):
+        if not song:
+            flash(self.fav_btn, "곡을 선택하세요")
+        elif any(f["url"] == song["url"] for f in self.favs):
+            flash(self.fav_btn, "이미 즐겨찾기에 있음")
+        else:
             self.favs.append({k: song[k] for k in ("title", "url", "duration")})
             self._show_favs()
+            flash(self.fav_btn)
 
     def _del_fav(self):
         row = self.fav_list.currentRow()
-        if row >= 0:
-            del self.favs[row]
-            self._show_favs()
+        if row < 0:
+            flash(self.fav_del, "즐겨찾기를 선택하세요")
+            return
+        del self.favs[row]
+        self._show_favs()
+        flash(self.fav_del)

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from notify import NotifyPanel
 from songs import SongPanel
-from studio_api import TIMEOUT_MS, api_post, api_post_quiet, api_request, parse_reply
+from studio_api import TIMEOUT_MS, api_post, api_post_quiet, api_request, flash, parse_reply, reply_error
 
 ROOT = Path(__file__).resolve().parent
 SOVITS_URL = "http://127.0.0.1:9880"
@@ -67,19 +67,19 @@ class TtsPanel(QWidget):
 
         self.input = QLineEdit(placeholderText="테스트 문장 입력 후 Enter")
         self.input.returnPressed.connect(self.speak)
-        send_btn = QPushButton("읽기")
-        send_btn.clicked.connect(self.speak)
+        self.send_btn = QPushButton("읽기")
+        self.send_btn.clicked.connect(self.speak)
 
         # 대기열
         self.current = QLabel("읽는 중: -")
         self.current.setWordWrap(True)
         self.queue_list = QListWidget()
         self.pause_btn = QPushButton("일시정지")
-        self.pause_btn.clicked.connect(lambda: self.control("/resume" if self.paused else "/pause"))
+        self.pause_btn.clicked.connect(lambda: self.control("/resume" if self.paused else "/pause", self.pause_btn))
         skip_btn = QPushButton("건너뛰기")
-        skip_btn.clicked.connect(lambda: self.control("/skip"))
+        skip_btn.clicked.connect(lambda: self.control("/skip", skip_btn))
         clear_btn = QPushButton("대기열 비우기")
-        clear_btn.clicked.connect(lambda: self.control("/clear"))
+        clear_btn.clicked.connect(lambda: self.control("/clear", clear_btn))
         self.http_chk = QCheckBox("HTTP 메시지 읽기")
         self.http_chk.setChecked(self.settings.value("tts/read_http", True, type=bool))
         self.http_chk.toggled.connect(self._toggle_http)
@@ -110,7 +110,7 @@ class TtsPanel(QWidget):
         top.addWidget(self.stop_btn)
         say = QHBoxLayout()
         say.addWidget(self.input, 1)
-        say.addWidget(send_btn)
+        say.addWidget(self.send_btn)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addLayout(say)
@@ -182,15 +182,18 @@ class TtsPanel(QWidget):
 
         reply.finished.connect(done)
 
-    def control(self, path):
+    def control(self, path, btn):
         reply = api_post(self.net, self.settings, path, {})
 
         def done():
             data = parse_reply(reply)
             reply.deleteLater()
             if data is None:
-                self._write(f"[Studio] {path} 실패: {reply.errorString()}")
+                reason = reply_error(reply) or "응답 해석 실패"
+                self._write(f"[Studio] {path} 실패: {reason}")
+                flash(btn, reason)
             else:
+                flash(btn)
                 if path == "/clear":
                     self._write(f"[Studio] 대기열 {data.get('result', 0)}건 삭제")
                 self._set_status(data)
@@ -294,15 +297,18 @@ class TtsPanel(QWidget):
     def speak(self):
         text = self.input.text().strip()
         if not text:
+            flash(self.send_btn, "문장을 입력하세요")
             return
         reply = api_post(self.net, self.settings, "/speak", {"text": text, "platform": "studio"})
 
         def done():
-            if reply.error() == QNetworkReply.NoError:
+            reason = reply_error(reply)
+            flash(self.send_btn, reason)
+            if not reason:
                 self._write(f"[Studio] 전송: {text}")
                 self.input.clear()
             else:
-                self._write(f"[Studio] 전송 실패: {reply.errorString()}")
+                self._write(f"[Studio] 전송 실패: {reason}")
             reply.deleteLater()
 
         reply.finished.connect(done)

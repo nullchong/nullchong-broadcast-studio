@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from studio_api import flash, reply_error
+
 RSS_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 RSS_INTERVAL_MS = 10 * 60 * 1000
 TIMEOUT_MS = 10000
@@ -154,10 +156,12 @@ class NotifyPanel(QWidget):
         has_link = any(url for _, url in self._live_links())
         self.live_btn.setEnabled(bool(self.title.text().strip() and self.webhook.text().strip() and has_link))
 
-    def _send(self, payload, label):
+    def _send(self, payload, label, btn=None):
         url = self.webhook.text().strip()
         if not url:
             self._write(f"{label} 실패: 웹훅 URL 없음")
+            if btn:
+                flash(btn, "웹훅 URL 없음")
             return
         req = QNetworkRequest(QUrl(url))
         req.setTransferTimeout(TIMEOUT_MS)
@@ -166,10 +170,13 @@ class NotifyPanel(QWidget):
 
         def done():
             # 재시도 없음: 중복 알림 방지 (PRD 5A.4)
-            if reply.error() == QNetworkReply.NoError:
+            reason = reply_error(reply)
+            if btn:
+                flash(btn, reason)
+            if not reason:
                 self._write(f"{label} 전송 완료")
             else:
-                self._write(f"{label} 실패: {reply.errorString()}")
+                self._write(f"{label} 실패: {reason}")
             reply.deleteLater()
 
         reply.finished.connect(done)
@@ -181,7 +188,7 @@ class NotifyPanel(QWidget):
 
     def send_live(self):
         title = self.title.text().strip()
-        self._send(build_message(title, self._live_links(), "", self.everyone.isChecked(), self.category.currentText()), f"방송 알림 '{title}'")
+        self._send(build_message(title, self._live_links(), "", self.everyone.isChecked(), self.category.currentText()), f"방송 알림 '{title}'", self.live_btn)
 
     def _toggle_yt(self, on):
         self.settings.setValue("notify/yt_on", on)
