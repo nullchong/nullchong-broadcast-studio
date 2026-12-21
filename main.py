@@ -8,13 +8,13 @@ from urllib.parse import quote
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QLoggingCategory, QProcess, QProcessEnvironment, QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from notify import NotifyPanel
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QPlainTextEdit, QPushButton, QSlider, QTabWidget, QVBoxLayout, QWidget,
+    QMainWindow, QPlainTextEdit, QPushButton, QSlider, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -22,8 +22,33 @@ SERVER_URL = "http://127.0.0.1:8765"
 DEFAULT_TOKEN = "change-this-local-token"  # tts/server.py TOKEN과 같아야 함
 SOVITS_URL = "http://127.0.0.1:9880"
 DEFAULT_SOVITS_DIR = r"C:\bangsong\GPT-SoVITS"  # tts/server.py SOVITS_DIR과 같아야 함
+# Google Material Icons (Apache 2.0) 24px path
+ICON_PATHS = {
+    "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+    "play_arrow": "M8 5v14l11-7z",
+    "skip_next": "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",
+    "repeat": "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z",
+    "repeat_one": "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z",
+    "star": "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+    "volume_mute": "M7 9v6h4l5 5V4l-5 5H7z",
+    "volume_down": "M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z",
+    "volume_up": "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+    "delete": "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
+}
 HEALTH_INTERVAL_MS = 2000
 TIMEOUT_MS = 1500
+
+
+def material_icon(name, color="#e8eaed"):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="48" height="48"><path fill="{color}" d="{ICON_PATHS[name]}"/></svg>'
+    pm = QPixmap()
+    pm.loadFromData(svg.encode(), "SVG")
+    return QIcon(pm)
+
+
+def volume_icon_name(v):
+    """음량 0~100을 1/3씩 나눠 아이콘 이름."""
+    return "volume_mute" if v <= 33 else "volume_down" if v <= 66 else "volume_up"
 
 
 def status_text(healthy, own_running, queue_size=0):
@@ -127,7 +152,7 @@ class TtsPanel(QWidget):
         # 신청곡 (tts/PRD.md 4.6): 더블클릭 = 링크 열기
         self.song_list = QListWidget()
         self.song_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
-        song_del = QPushButton("선택 곡 삭제")
+        song_del = QPushButton(icon=material_icon("delete"), toolTip="선택 곡 삭제")
         song_del.clicked.connect(self._delete_song)
         songs = QWidget()
         sl = QVBoxLayout(songs)
@@ -150,29 +175,39 @@ class TtsPanel(QWidget):
         self.fetching = set()  # 다운로드 중인 링크
         # 곡 끝나기 20초 전에 다음 곡을 미리 받아 둠
         self.player.positionChanged.connect(self._prefetch)
-        self.play_btn = QPushButton("신청곡 일시정지")
+        self.play_btn = QPushButton(icon=material_icon("pause"), toolTip="신청곡 일시정지")
         self.play_btn.clicked.connect(self._toggle_play)
-        next_btn = QPushButton("다음 곡")
+        next_btn = QPushButton(icon=material_icon("skip_next"), toolTip="다음 곡")
         next_btn.clicked.connect(lambda: self._song_done())
         # 재생 모드: 한 번 재생(끝나면 삭제) / 전체 반복(끝나면 맨 뒤로) / 한 곡 반복(무한 루프)
         self.mode_box = QComboBox()
-        for label, key in (("한 번 재생", "once"), ("전체 반복", "all"), ("한 곡 반복", "one")):
-            self.mode_box.addItem(label, key)
+        for icon, label, key in (("play_arrow", "한 번 재생", "once"), ("repeat", "전체 반복", "all"),
+                                 ("repeat_one", "한 곡 반복", "one")):
+            self.mode_box.addItem(material_icon(icon), "", key)
+            self.mode_box.setItemData(self.mode_box.count() - 1, label, Qt.ToolTipRole)
         self.mode_box.currentIndexChanged.connect(lambda _: (
             self.settings.setValue("tts/song_mode", self.mode_box.currentData()),
             self.player.setLoops(QMediaPlayer.Infinite if self.mode_box.currentData() == "one" else 1)))
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(self.settings.value("tts/song_mode", "once"))))
         self.player.setLoops(QMediaPlayer.Infinite if self.mode_box.currentData() == "one" else 1)
-        fav_btn = QPushButton("즐겨찾기 ★")
+        fav_btn = QPushButton(icon=material_icon("star"), toolTip="즐겨찾기 추가")
         fav_btn.clicked.connect(self._add_fav)
-        vol = QSlider(Qt.Horizontal, minimum=0, maximum=100)
-        vol.valueChanged.connect(lambda v: (self.audio.setVolume(v / 100), self.settings.setValue("tts/song_volume", v)))
+        vol = QSlider(Qt.Horizontal, minimum=0, maximum=100, singleStep=1, pageStep=1)
+        vol.setMinimumWidth(100)
+        vol.setMaximumWidth(150)
+        vol_num = QSpinBox(minimum=0, maximum=100)
+        vol_icon = QLabel(pixmap=material_icon("volume_mute").pixmap(20, 20))
+        vol_num.valueChanged.connect(vol.setValue)
+        vol.valueChanged.connect(lambda v: (
+            self.audio.setVolume(v / 100), self.settings.setValue("tts/song_volume", v), vol_num.setValue(v),
+            vol_icon.setPixmap(material_icon(volume_icon_name(v)).pixmap(20, 20))))
         vol.setValue(self.settings.value("tts/song_volume", 50, type=int))
         self.audio.setVolume(vol.value() / 100)
         self.now_playing = QLabel("재생 중: -")
         prow = QHBoxLayout()
-        for w in (self.play_btn, next_btn, self.mode_box, fav_btn, song_del, QLabel("음량"), vol):
+        for w in (self.play_btn, next_btn, self.mode_box, fav_btn, song_del, vol_icon, vol_num, vol):
             prow.addWidget(w)
+        prow.addStretch()
         sl.addWidget(self.now_playing)
         sl.addWidget(self.song_list, 1)
         sl.addLayout(prow)
@@ -307,7 +342,8 @@ class TtsPanel(QWidget):
 
     def _toggle_play(self):
         self.autoplay = not self.autoplay
-        self.play_btn.setText("신청곡 일시정지" if self.autoplay else "신청곡 재생")
+        self.play_btn.setIcon(material_icon("pause" if self.autoplay else "play_arrow"))
+        self.play_btn.setToolTip("신청곡 일시정지" if self.autoplay else "신청곡 재생")
         if not self.autoplay:
             self.player.pause()
         elif self.player.playbackState() == QMediaPlayer.PausedState:
