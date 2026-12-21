@@ -19,6 +19,7 @@ ICON_PATHS = {
     "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
     "play_arrow": "M8 5v14l11-7z",
     "skip_next": "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",
+    "stop": "M6 6h12v12H6z",
     "repeat": "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z",
     "repeat_one": "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z",
     "star": "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
@@ -98,6 +99,9 @@ class SongPanel(QWidget):
         self.play_btn.clicked.connect(self._toggle_play)
         self.next_btn = QPushButton(icon=material_icon("skip_next"), toolTip="다음 곡")
         self.next_btn.clicked.connect(lambda: self._song_done(btn=self.next_btn))
+        # 켜 두면 지금 곡이 끝날 때 자동 재생을 멈춤 (한 번 쓰면 꺼짐)
+        self.stop_after = QPushButton(icon=material_icon("stop"), toolTip="현재 곡까지만 재생하고 멈추기", checkable=True)
+        self.stop_after.toggled.connect(lambda _: self._set_mode())
         # 재생 모드: 한 번 재생(끝나면 삭제) / 전체 반복(끝나면 맨 뒤로) / 한 곡 반복(무한 루프)
         self.mode_box = QComboBox()
         for icon, label, key in (("play_arrow", "한 번 재생", "once"), ("repeat", "전체 반복", "all"),
@@ -122,7 +126,7 @@ class SongPanel(QWidget):
         self.audio.setVolume(vol.value() / 100)
         self.now_playing = QLabel("재생 중: -")
         prow = QHBoxLayout()
-        for w in (self.play_btn, self.next_btn, self.mode_box, self.fav_btn, self.song_del, vol_icon, vol_num, vol):
+        for w in (self.play_btn, self.next_btn, self.stop_after, self.mode_box, self.fav_btn, self.song_del, vol_icon, vol_num, vol):
             prow.addWidget(w)
         prow.addStretch()
 
@@ -170,7 +174,8 @@ class SongPanel(QWidget):
 
     def _set_mode(self):
         self.settings.setValue("tts/song_mode", self.mode_box.currentData())
-        self.player.setLoops(QMediaPlayer.Infinite if self.mode_box.currentData() == "one" else 1)
+        one = self.mode_box.currentData() == "one" and not self.stop_after.isChecked()
+        self.player.setLoops(QMediaPlayer.Infinite if one else 1)
 
     def _toggle_play(self):
         self.autoplay = not self.autoplay
@@ -241,6 +246,10 @@ class SongPanel(QWidget):
                 flash(btn, "재생 중인 곡 없음")
             return
         self.song_done.add(url)
+        if self.stop_after.isChecked() and not btn:  # 곡이 끝남 ('다음 곡' 버튼은 제외)
+            self.stop_after.setChecked(False)
+            if self.autoplay:
+                self._toggle_play()
         self.player.stop()
         self.player.setSource(QUrl())
         self.now_playing.setText("재생 중: -")
