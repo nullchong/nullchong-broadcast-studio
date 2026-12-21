@@ -72,7 +72,7 @@ CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
 CHAT_OUT = {}  # 플랫폼 → 방송 채팅으로 보낼 문구 목록 ("chat": true 명령어, 유저스크립트가 GET /chat 으로 가져감)
 SENT_CHAT = []  # 최근 방송 채팅으로 보낸 문구 (채팅창에 되돌아오면 읽지 않음)
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
-SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 30
+SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 100
 SONG_LOCK = threading.Lock()
 
 
