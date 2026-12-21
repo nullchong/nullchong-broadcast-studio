@@ -386,6 +386,8 @@ class Handler(BaseHTTPRequestHandler):
             platform = parse_qs(urlparse(self.path).query).get("platform", [""])[0]
             messages = CHAT_OUT.pop(platform, [])
             SENT_CHAT[:] = (SENT_CHAT + messages)[-20:]
+            for m in messages:
+                print(f"[채팅 전송] {platform}: {m[:30]}")
             self._send(200, {"ok": True, "messages": messages})
         elif self.path in ("/overlay", "/quit"):  # OBS 브라우저 소스용 신청곡 / 금연 오버레이
             data = (HERE / ("overlay.html" if self.path == "/overlay" else "quit.html")).read_bytes()
@@ -467,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(202, skipped)
                 return
             reply = custom_command(raw, nick) if raw.startswith("!") else None
+            if reply is not None:
+                print(f"[명령어] {platform} {nick}: {name} → " + (reply[:30] if reply else "쿨타임이라 무시"))
             if reply and load_commands().get(name.lower(), {}).get("chat"):  # TTS 대신 방송 채팅으로 답함
                 CHAT_OUT.setdefault(platform, []).append(reply)
                 self._send(202, skipped)
