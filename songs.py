@@ -125,11 +125,6 @@ class SongPanel(QWidget):
         for w in (self.play_btn, self.next_btn, self.mode_box, self.fav_btn, self.song_del, vol_icon, vol_num, vol):
             prow.addWidget(w)
         prow.addStretch()
-        songs = QWidget()
-        sl = QVBoxLayout(songs)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(self.song_list, 1)
-        sl.addLayout(prow)
 
         # 신청 내역: 서버가 큐에 들어간 곡을 최근 20곡까지 보관 (최신이 위), 더블클릭 = 링크 열기
         self.history_list = QListWidget()
@@ -150,10 +145,11 @@ class SongPanel(QWidget):
         self._show_favs()
 
         tabs = QTabWidget()
-        tabs.addTab(songs, "신청곡 (더블클릭: 링크 열기)")
+        tabs.addTab(self.song_list, "신청곡 (더블클릭: 링크 열기)")
         tabs.addTab(self.history_list, "신청 내역")
         tabs.addTab(favs, "즐겨찾기 (더블클릭: 큐에 추가)")
         layout = QVBoxLayout(self)
+        layout.addLayout(prow)  # 독 제목 바로 아래
         layout.addWidget(self.now_playing)
         layout.addWidget(tabs, 1)
 
