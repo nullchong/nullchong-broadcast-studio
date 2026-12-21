@@ -50,6 +50,8 @@ assert n("12345") == "만이천삼백사십오" and n("100000000") == "일억" a
 assert n("4시") == "네시" and n("3개") == "세개" and n("20살") == "스무살" and n("25명") == "스물다섯명" and n("2 마리") == "두 마리"
 assert n("3시간 10분") == "세시간 십분" and n("3개월") == "삼개월" and n("100개") == "백개" and n("1번째") == "일번째"
 assert n("3.5") == "삼점오" and n("1.5시간") == "일점오시간" and n("0.05") == "영점영오"
+assert n("asmr 방송") == "에이에스엠알 방송" and n("ASMR방송") == "에이에스엠알방송" and n("gg ok") == "지지 오케이"
+assert n("OBS 켜줘") == "오비에스 켜줘" and n("hello") == "hello" and n("Hello") == "Hello"
 assert call(port, "/speak", {"text": "ㅁㄴㅇㄹ"})["queued"] is False
 
 # 커스텀 명령어 (4.5)

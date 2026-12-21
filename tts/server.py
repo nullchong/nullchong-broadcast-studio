@@ -52,6 +52,19 @@ def queue_snapshot():
 
 JAMO_WORDS = {"ㄷㄷ": "덜덜", "ㄱㄱ": "고고", "ㅇㅇ": "응응", "ㄹㅇ": "리얼", "ㄱㄷ": "기달", "ㅎㅇ": "하이", "ㄲㅂ": "까비"}
 VOWEL_STRETCH = str.maketrans("ㅏㅑㅓㅕㅗㅛㅡㅣㅐㅔ", "아아어어오오으이애에")
+LETTERS = dict(zip("abcdefghijklmnopqrstuvwxyz", "에이 비 씨 디 이 에프 지 에이치 아이 제이 케이 엘 엠 엔 오 피 큐 알 에스 티 유 브이 더블유 엑스 와이 지".split()))
+ENGLISH_WORDS = {"ok": "오케이", "hi": "하이", "bye": "바이", "nice": "나이스", "good": "굿", "wow": "와우", "omg": "오마이갓", "thx": "땡스"}
+SPELL_WORDS = {"asmr", "bgm", "obs", "fps", "pc", "tts", "gg", "dm"}  # 글자 이름으로 읽음 (소문자로 써도)
+
+
+def read_english(m):
+    """사전 단어는 한글 발음, 약어(SPELL_WORDS 또는 대문자 2~4자)는 글자 이름, 나머지는 그대로."""
+    w = m[0].lower()
+    if w in ENGLISH_WORDS:
+        return ENGLISH_WORDS[w]
+    if w in SPELL_WORDS or (m[0].isupper() and 2 <= len(w) <= 4):
+        return "".join(LETTERS[c] for c in w)
+    return m[0]
 DIGITS = "영일이삼사오육칠팔구"
 
 
@@ -96,6 +109,7 @@ def normalize_text(text):
     text = re.sub(r"[ㅠㅜ]+", lambda m: "우" * min(len(m[0]), 4), text)
     text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
+    text = re.sub(r"[A-Za-z]+", read_english, text)
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text)  # 1,000 → 1000
     text = re.sub(r"(\d+)\.(\d+)", lambda m: read_number(m[1]) + "점" + "".join(DIGITS[int(c)] for c in m[2]), text)
     text = re.sub(rf"\d+(?={COUNTERS})", lambda m: read_native(m[0]), text)
