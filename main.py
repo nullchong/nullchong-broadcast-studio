@@ -588,7 +588,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.chat_label)
         self.statusBar().addPermanentWidget(self.status_label)
 
-        # 사이드바: 고정 dock
+        # 사이드바 dock (다른 패널처럼 닫기, 떼어내기, 보기 메뉴로 다시 켜기 가능)
         self.sidebar = QListWidget()
         for mid, name in self.MODULES:
             item = QListWidgetItem(name if mid in ("tts", "notify") else f"{name} (준비 중)")
@@ -600,13 +600,13 @@ class MainWindow(QMainWindow):
         side = QDockWidget("모듈")
         side.setObjectName("dock_sidebar")
         side.setWidget(self.sidebar)
-        side.setFeatures(QDockWidget.NoDockWidgetFeatures)
         self.addDockWidget(Qt.LeftDockWidgetArea, side)
 
         # 모듈 dock: 모듈당 하나만 생성
         self.tts = TtsPanel(self.settings, self.status_label.setText, self.chat_label.setText)
         self.notify = NotifyPanel(self.settings)
         self.docks = {
+            "sidebar": side,
             "tts": self._make_dock("tts", "TTS Bot", self.tts),
             "notify": self._make_dock("notify", "알림", self.notify),
         }
