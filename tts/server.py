@@ -46,6 +46,7 @@ def queue_snapshot():
         "voice": STATE["voice"],
         "items": items,
         "requests": REQUESTS["items"],
+        "history": REQUESTS.get("history", []),
         "playing": STATE["playing"],  # Studio가 재생 중인 신청곡 링크 (오버레이 표시용)
     }
 
@@ -123,7 +124,7 @@ CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
 CHAT_OUT = {}  # 플랫폼 → 방송 채팅으로 보낼 문구 목록 ("chat": true 명령어, 유저스크립트가 GET /chat 으로 가져감)
 SENT_CHAT = []  # 최근 방송 채팅으로 보낸 문구 (채팅창에 되돌아오면 읽지 않음)
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
-SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX = 30, 600, 100
+SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX, SONG_HISTORY_MAX = 30, 600, 100, 20
 SONG_LOCK = threading.Lock()
 
 
@@ -162,6 +163,13 @@ def load_requests():
         return {"date": "", "count": 0, "items": []}
 
 REQUESTS = load_requests()
+
+
+def record_history(item):
+    """신청 내역: 큐에 새로 들어간 곡을 최근 SONG_HISTORY_MAX곡까지 보관 (오래된 것부터 삭제). SONG_LOCK 안에서 호출."""
+    history = REQUESTS.setdefault("history", [])
+    history.append(item)
+    del history[:-SONG_HISTORY_MAX]
 
 
 def save_requests():
@@ -211,6 +219,7 @@ def request_song(args, nick, now=None):
         if REQUESTS["count"] >= SONG_DAILY_MAX:
             return "오늘 신청곡이 마감됐어요"
         REQUESTS["items"].append({**song, "nick": nick, "time": now})
+        record_history(dict(REQUESTS["items"][-1]))  # 복사: 전체 반복의 시각 변경이 내역에 번지지 않게
         # 조회 시간이 곡마다 달라(링크 빠름, 제목 검색 느림) 끝난 순서 ≠ 신청 순서 → 신청 시각 기준 FIFO
         REQUESTS["items"].sort(key=lambda i: i["time"])
         REQUESTS["count"] += 1
@@ -264,6 +273,7 @@ def add_request(song, now=None):
         REQUESTS["items"].append({"title": str(song.get("title", "?")), "url": str(song["url"]),
                                   "duration": int(song.get("duration") or 0), "nick": "★즐겨찾기",
                                   "time": time.time() if now is None else now})
+        record_history(dict(REQUESTS["items"][-1]))
         REQUESTS["items"].sort(key=lambda i: i["time"])
         save_requests()
         return 1

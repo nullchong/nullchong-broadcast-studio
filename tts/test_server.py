@@ -76,7 +76,7 @@ assert c("!따라해 x", "a", now=999) is None  # 파일 깨지면 일반 채팅
 
 # 신청곡 (4.6) — 조회는 가짜로 대체
 server.REQUESTS_FILE = tmp / "requests.json"
-server.REQUESTS.update(date="", count=0, items=[])
+server.REQUESTS.update(date="", count=0, items=[], history=[])
 songs = {"짧은곡": {"title": "짧은곡", "url": "u1", "duration": 200},
          "긴곡": {"title": "긴곡", "url": "u2", "duration": 700}}
 server.youtube_lookup = songs.get
@@ -106,6 +106,12 @@ assert call(port, "/requests/add", {"title": "즐찾", "url": "u9"})["result"] =
 assert [i["url"] for i in call(port, "/requests/requeue", {"url": "u1"})["requests"]] == ["u9", "u1"]
 call(port, "/requests/delete", {"url": "u9"})
 assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
+# 신청 내역: 큐에 들어간 곡만 쌓임 (재생 후 삭제, 전체 반복 이동과 무관), 최근 20곡만
+assert [i["url"] for i in call(port, "/queue")["history"]] == ["u1", "u3", "u4", "u9"]  # 큐에 들어간 순서
+for n in range(25):
+    server.add_request({"title": f"t{n}", "url": f"h{n}"})
+assert len(server.REQUESTS["history"]) == 20 and server.REQUESTS["history"][0]["url"] == "h5"
+server.REQUESTS["items"] = []
 
 httpd.shutdown()
 print("ok")

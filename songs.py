@@ -46,6 +46,23 @@ def fmt_duration(seconds):
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def song_label(s):
+    """목록 표시: '제목 (3:05) - 닉네임 14:30'."""
+    return f"{s['title']} ({fmt_duration(s['duration'])}) - {s['nick']} {time.strftime('%H:%M', time.localtime(s['time']))}"
+
+
+def fill_songs(widget, songs):
+    """곡 목록 위젯 갱신 (내용이 같으면 그대로 둬서 선택 유지). 항목 데이터 = 링크."""
+    labels = [song_label(s) for s in songs]
+    if labels == [widget.item(n).text() for n in range(widget.count())]:
+        return
+    widget.clear()
+    for label, s in zip(labels, songs):
+        it = QListWidgetItem(label)
+        it.setData(Qt.UserRole, s["url"])
+        widget.addItem(it)
+
+
 class SongPanel(QWidget):
     # studio.ini 키는 TTS 패널 시절 그대로 (tts/song_mode, tts/song_volume, tts/favorites): 기존 설정 보존
     def __init__(self, settings, log):
@@ -114,6 +131,10 @@ class SongPanel(QWidget):
         sl.addWidget(self.song_list, 1)
         sl.addLayout(prow)
 
+        # 신청 내역: 서버가 큐에 들어간 곡을 최근 20곡까지 보관 (최신이 위), 더블클릭 = 링크 열기
+        self.history_list = QListWidget()
+        self.history_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
+
         # 즐겨찾기: studio.ini에 JSON으로 저장, 더블클릭 = 신청곡 큐 맨 뒤에 추가
         self.favs = json.loads(self.settings.value("tts/favorites", "[]"))
         self.fav_list = QListWidget()
@@ -130,6 +151,7 @@ class SongPanel(QWidget):
 
         tabs = QTabWidget()
         tabs.addTab(songs, "신청곡 (더블클릭: 링크 열기)")
+        tabs.addTab(self.history_list, "신청 내역")
         tabs.addTab(favs, "즐겨찾기 (더블클릭: 큐에 추가)")
         layout = QVBoxLayout(self)
         layout.addWidget(self.now_playing)
@@ -138,14 +160,9 @@ class SongPanel(QWidget):
     def apply_snapshot(self, data):
         """서버 /queue 스냅샷 반영 (None = 서버 응답 없음)."""
         songs = (data or {}).get("requests", [])
-        song_labels = [f"{s['title']} ({fmt_duration(s['duration'])}) - {s['nick']} "
-                       f"{time.strftime('%H:%M', time.localtime(s['time']))}" for s in songs]
-        if song_labels != [self.song_list.item(n).text() for n in range(self.song_list.count())]:
-            self.song_list.clear()
-            for label, s in zip(song_labels, songs):
-                it = QListWidgetItem(label)
-                it.setData(Qt.UserRole, s["url"])
-                self.song_list.addItem(it)
+        fill_songs(self.song_list, songs)
+        if data:  # 서버가 꺼져도 마지막 내역은 남겨 둠
+            fill_songs(self.history_list, data.get("history", [])[::-1])
         self.songs = songs
         # 서버 목록에서 빠진 곡은 잊음: 안 그러면 같은 곡을 재신청하거나 즐겨찾기로 넣어도 영영 건너뜀
         self.song_done &= {s["url"] for s in songs}
