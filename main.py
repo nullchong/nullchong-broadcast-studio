@@ -329,9 +329,9 @@ class TtsPanel(QWidget):
         dur = self.player.duration()
         if not dur or dur - pos > 20000:
             return
-        song = next((s for s in self.songs if s["url"] not in self.song_done and s["url"] != self.song_url
-                     and s["url"] not in self.song_files), None)
-        if song:
+        # 바로 다음 곡 하나만: 여러 곡을 받으면 서버가 최신 파일만 남기고 지워 미리 받은 곡이 사라짐
+        song = next((s for s in self.songs if s["url"] not in self.song_done and s["url"] != self.song_url), None)
+        if song and song["url"] not in self.song_files:
             self._fetch(song)
 
     def _fetch(self, song):
