@@ -140,8 +140,8 @@ class TtsPanel(QWidget):
         # (안 막으면 받는 중인 곡이 재생 전에 삭제됨)
         self.player.mediaStatusChanged.connect(
             lambda st: st in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia)
-            and not self.player.source().isEmpty() and self._song_done())
-        self.player.errorOccurred.connect(lambda *_: not self.player.source().isEmpty() and self._song_done())
+            and not self.player.source().isEmpty() and self._song_done(st == QMediaPlayer.InvalidMedia))
+        self.player.errorOccurred.connect(lambda *_: not self.player.source().isEmpty() and self._song_done(True))
         self.autoplay = True  # 앱 켜면 바로 신청곡 자동 재생
         self.song_url = None  # 재생(또는 준비) 중인 곡 링크
         self.song_done = set()  # 삭제 요청 보낸 곡: 목록 갱신 전 재시작 방지
@@ -153,21 +153,46 @@ class TtsPanel(QWidget):
         self.play_btn = QPushButton("신청곡 일시정지")
         self.play_btn.clicked.connect(self._toggle_play)
         next_btn = QPushButton("다음 곡")
-        next_btn.clicked.connect(self._song_done)
+        next_btn.clicked.connect(lambda: self._song_done())
+        # 재생 모드: 한 번 재생(끝나면 삭제) / 전체 반복(끝나면 맨 뒤로) / 한 곡 반복(무한 루프)
+        self.mode_box = QComboBox()
+        for label, key in (("한 번 재생", "once"), ("전체 반복", "all"), ("한 곡 반복", "one")):
+            self.mode_box.addItem(label, key)
+        self.mode_box.currentIndexChanged.connect(lambda _: (
+            self.settings.setValue("tts/song_mode", self.mode_box.currentData()),
+            self.player.setLoops(QMediaPlayer.Infinite if self.mode_box.currentData() == "one" else 1)))
+        self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(self.settings.value("tts/song_mode", "once"))))
+        self.player.setLoops(QMediaPlayer.Infinite if self.mode_box.currentData() == "one" else 1)
+        fav_btn = QPushButton("즐겨찾기 ★")
+        fav_btn.clicked.connect(self._add_fav)
         vol = QSlider(Qt.Horizontal, minimum=0, maximum=100)
         vol.valueChanged.connect(lambda v: (self.audio.setVolume(v / 100), self.settings.setValue("tts/song_volume", v)))
         vol.setValue(self.settings.value("tts/song_volume", 50, type=int))
         self.audio.setVolume(vol.value() / 100)
         self.now_playing = QLabel("재생 중: -")
         prow = QHBoxLayout()
-        for w in (self.play_btn, next_btn, song_del, QLabel("음량"), vol):
+        for w in (self.play_btn, next_btn, self.mode_box, fav_btn, song_del, QLabel("음량"), vol):
             prow.addWidget(w)
         sl.addWidget(self.now_playing)
         sl.addWidget(self.song_list, 1)
         sl.addLayout(prow)
+        # 즐겨찾기: studio.ini에 JSON으로 저장, 더블클릭 = 신청곡 큐 맨 뒤에 추가
+        self.favs = json.loads(self.settings.value("tts/favorites", "[]"))
+        self.fav_list = QListWidget()
+        self.fav_list.itemDoubleClicked.connect(lambda it: self._song_post(
+            "/requests/add", self.favs[self.fav_list.row(it)]))
+        fav_del = QPushButton("즐겨찾기 해제")
+        fav_del.clicked.connect(self._del_fav)
+        favs = QWidget()
+        fl = QVBoxLayout(favs)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.addWidget(self.fav_list, 1)
+        fl.addWidget(fav_del)
+        self._show_favs()
         lists = QTabWidget()
         lists.addTab(self.queue_list, "대기열")
         lists.addTab(songs, "신청곡 (더블클릭: 링크 열기)")
+        lists.addTab(favs, "즐겨찾기 (더블클릭: 큐에 추가)")
         layout.addWidget(lists, 1)
         layout.addWidget(logs, 1)
 
@@ -333,14 +358,14 @@ class TtsPanel(QWidget):
         path = self.song_files.pop(song["url"])
         if not path:
             self._write(f"[신청곡] 재생 실패, 건너뜀: {song['title']}")
-            self._song_done()
+            self._song_done(True)
             return
         self.now_playing.setText(f"재생 중: {song['title']} ({song['nick']})")
         self.player.setSource(QUrl.fromLocalFile(path))
         if self.autoplay:
             self.player.play()
 
-    def _song_done(self):
+    def _song_done(self, failed=False):
         url, self.song_url = self.song_url, None
         if not url:
             return
@@ -348,11 +373,20 @@ class TtsPanel(QWidget):
         self.player.stop()
         self.player.setSource(QUrl())
         self.now_playing.setText("재생 중: -")
-        reply = self._post("/requests/delete", {"url": url})
+        # 전체 반복이면 맨 뒤로 (재생 실패한 곡은 무한 반복 막으려고 삭제)
+        if self.mode_box.currentData() == "all" and not failed:
+            self._song_post("/requests/requeue", {"url": url}, lambda: self.song_done.discard(url))
+        else:
+            self._song_post("/requests/delete", {"url": url})
+
+    def _song_post(self, path, payload, before=None):
+        reply = self._post(path, payload)
 
         def done():
             data = self._parse(reply)
             reply.deleteLater()
+            if before:
+                before()
             if data:
                 self._set_status(data)
 
@@ -360,17 +394,26 @@ class TtsPanel(QWidget):
 
     def _delete_song(self):
         it = self.song_list.currentItem()
-        if not it:
-            return
-        reply = self._post("/requests/delete", {"url": it.data(Qt.UserRole)})
+        if it:
+            self._song_post("/requests/delete", {"url": it.data(Qt.UserRole)})
 
-        def done():
-            data = self._parse(reply)
-            reply.deleteLater()
-            if data:
-                self._set_status(data)
+    def _show_favs(self):
+        self.settings.setValue("tts/favorites", json.dumps(self.favs, ensure_ascii=False))
+        self.fav_list.clear()
+        self.fav_list.addItems(f"{f['title']} ({f['duration'] // 60}:{f['duration'] % 60:02d})" for f in self.favs)
 
-        reply.finished.connect(done)
+    def _add_fav(self):
+        it = self.song_list.currentItem()
+        song = it and next((s for s in self.songs if s["url"] == it.data(Qt.UserRole)), None)
+        if song and all(f["url"] != song["url"] for f in self.favs):
+            self.favs.append({k: song[k] for k in ("title", "url", "duration")})
+            self._show_favs()
+
+    def _del_fav(self):
+        row = self.fav_list.currentRow()
+        if row >= 0:
+            del self.favs[row]
+            self._show_favs()
 
     def _toggle_http(self, on):
         self.settings.setValue("tts/read_http", on)

@@ -93,6 +93,11 @@ with urllib.request.urlopen(f"http://127.0.0.1:{port}/overlay") as r:
     assert b"NOW PLAYING" in r.read() and "text/html" in r.headers["Content-Type"]
 with urllib.request.urlopen(f"http://127.0.0.1:{port}/quit") as r:
     assert "금연".encode() in r.read()
+# 즐겨찾기 추가 (한도 무시, 중복 무시) + 전체 반복 (맨 뒤로)
+assert call(port, "/requests/add", {"title": "즐찾", "url": "u9", "duration": 90})["result"] == 1
+assert call(port, "/requests/add", {"title": "즐찾", "url": "u9"})["result"] == 0
+assert [i["url"] for i in call(port, "/requests/requeue", {"url": "u1"})["requests"]] == ["u9", "u1"]
+call(port, "/requests/delete", {"url": "u9"})
 assert call(port, "/requests/delete", {"url": "u1"})["requests"] == []
 
 httpd.shutdown()

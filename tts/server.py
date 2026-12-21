@@ -195,6 +195,29 @@ def delete_request(url):
         return before - len(REQUESTS["items"])
 
 
+def requeue_request(url, now=None):
+    """전체 반복: 재생 끝난 곡을 큐 맨 뒤로 (신청 시각을 지금으로)."""
+    with SONG_LOCK:
+        for i in REQUESTS["items"]:
+            if i["url"] == url:
+                i["time"] = time.time() if now is None else now
+        REQUESTS["items"].sort(key=lambda i: i["time"])
+        save_requests()
+
+
+def add_request(song, now=None):
+    """즐겨찾기 곡을 큐 맨 뒤에 추가. 일일 한도와 쿨타임은 건너뜀, 이미 있으면 무시."""
+    with SONG_LOCK:
+        if any(i["url"] == song.get("url") for i in REQUESTS["items"]):
+            return 0
+        REQUESTS["items"].append({"title": str(song.get("title", "?")), "url": str(song["url"]),
+                                  "duration": int(song.get("duration") or 0), "nick": "★즐겨찾기",
+                                  "time": time.time() if now is None else now})
+        REQUESTS["items"].sort(key=lambda i: i["time"])
+        save_requests()
+        return 1
+
+
 SONG_GUIDE = "!신청곡 유튜브링크 로 곡을 신청할 수 있어요!"
 
 
@@ -381,7 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in CONTROLS and self.path not in ("/speak", "/requests/delete", "/requests/playing"):
+        if self.path not in CONTROLS and self.path not in ("/speak", "/requests/delete", "/requests/playing",
+                                                                   "/requests/requeue", "/requests/add"):
             self._send(404, {"ok": False, "error": "not found"})
             return
         if self.headers.get("X-TTS-Token") != TOKEN:
@@ -404,6 +428,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/requests/delete":
                 result = delete_request(str(payload.get("url", "")))
                 self._send(200, {**queue_snapshot(), "result": result})
+                return
+            if self.path == "/requests/requeue":
+                requeue_request(str(payload.get("url", "")))
+                self._send(200, queue_snapshot())
+                return
+            if self.path == "/requests/add":
+                if not payload.get("url"):
+                    self._send(400, {"ok": False, "error": "no url"})
+                    return
+                self._send(200, {**queue_snapshot(), "result": add_request(payload)})
                 return
             raw =str(payload.get("text", "")).strip()
             if not raw:
