@@ -52,6 +52,39 @@ def queue_snapshot():
 
 JAMO_WORDS = {"ㄷㄷ": "덜덜", "ㄱㄱ": "고고", "ㅇㅇ": "응응", "ㄹㅇ": "리얼", "ㄱㄷ": "기달", "ㅎㅇ": "하이", "ㄲㅂ": "까비"}
 VOWEL_STRETCH = str.maketrans("ㅏㅑㅓㅕㅗㅛㅡㅣㅐㅔ", "아아어어오오으이애에")
+DIGITS = "영일이삼사오육칠팔구"
+
+
+def read_number(s):
+    """'400' → '사백' (한자어 수사). 17자리 이상은 한 자리씩 읽음."""
+    if len(s) > 16:
+        return "".join(DIGITS[int(c)] for c in s)
+    n = int(s)
+    if n == 0:
+        return "영"
+    out = ""
+    for unit in ["", "만", "억", "조"]:
+        n, g = divmod(n, 10000)
+        part = "".join(("" if d == "1" and u else DIGITS[int(d)]) + u
+                       for d, u in zip(f"{g:04d}", ["천", "백", "십", ""]) if d != "0")
+        if g:
+            out = ("" if g == 1 and unit == "만" else part) + unit + out
+    return out
+
+
+# 고유어 수사로 읽는 단위 (예외: 개월, 시즌, 번째는 한자어)
+COUNTERS = r"\s?(?:시(?!즌)|개(?!월)|명|살|마리|잔|병|권|장|그릇|가지|판|곡|번(?!째))"
+NATIVE_TENS = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"]
+NATIVE_ONES = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"]
+
+
+def read_native(s):
+    """'3'(개) → '세', '20'(살) → '스무'. 1~99만, 나머지는 한자어."""
+    n = int(s)
+    if not 1 <= n <= 99:
+        return read_number(s)
+    return "스무" if n == 20 else NATIVE_TENS[n // 10] + NATIVE_ONES[n % 10]
+
 
 def normalize_text(text):
     """채팅 자음·모음 낱자를 읽을 수 있게 변환 (규칙: tts/TEXT_RULES.md)."""
@@ -63,6 +96,10 @@ def normalize_text(text):
     text = re.sub(r"[ㅠㅜ]+", lambda m: "우" * min(len(m[0]), 4), text)
     text = text.translate(VOWEL_STRETCH)
     text = re.sub(r"[ㄱ-ㅣ]", "", text)
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)  # 1,000 → 1000
+    text = re.sub(r"(\d+)\.(\d+)", lambda m: read_number(m[1]) + "점" + "".join(DIGITS[int(c)] for c in m[2]), text)
+    text = re.sub(rf"\d+(?={COUNTERS})", lambda m: read_native(m[0]), text)
+    text = re.sub(r"\d+", lambda m: read_number(m[0]), text)
     return re.sub(r"\s+", " ", text).strip()
 
 HERE = Path(__file__).resolve().parent
