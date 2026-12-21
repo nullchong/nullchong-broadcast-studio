@@ -25,3 +25,9 @@ print("notify ok")
 assert build_message("t", [("SOOP", "u")], "방송 시작", False, "엘소드")["embeds"][0]["description"].split("\n")[1] == "카테고리: 엘소드"
 assert "카테고리" not in build_message("t", [("SOOP", "u")], "d", False)["embeds"][0]["description"]
 print("category ok")
+
+from songs import fmt_duration, volume_icon_name
+
+assert fmt_duration(185) == "3:05" and fmt_duration(0) == "0:00" and fmt_duration(600) == "10:00"
+assert volume_icon_name(0) == "volume_mute" and volume_icon_name(50) == "volume_down" and volume_icon_name(100) == "volume_up"
+print("songs ok")

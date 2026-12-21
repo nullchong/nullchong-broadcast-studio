@@ -18,6 +18,8 @@
 
 - `main.py`: Broadcast Studio 데스크톱 앱
 - `notify.py`: 디스코드 웹훅 방송 알림 모듈 (M3)
+- `songs.py`: 신청곡 패널 (목록, 자동 재생, 즐겨찾기). 서버 상태는 `TtsPanel` 조회 결과를 `apply_snapshot()`으로 받음
+- `studio_api.py`: 로컬 TTS 서버 요청 함수 (TTS, 신청곡 패널 공용)
 - `test_main.py`: 앱 테스트
 - `studio.ini`: 로컬 설정 (gitignore, 비밀값 포함 가능)
 - `requirements.txt`: 의존성
@@ -25,7 +27,7 @@
 - `README.md`: 설치 및 실행 안내
 - `tts/`: TTS 서버·유저스크립트 (구 bangsong-chat-tts, subtree로 병합). 상세는 `tts/CLAUDE.md`
   - `server.py`: TTS 서버 / `userscript.user.js`: 채팅 유저스크립트
-  - `commands.json`: 커스텀 명령어 목록 / `requests.json`: 신청곡 목록 (gitignore, yt-dlp 검색, 자동 재생은 `main.py` QMediaPlayer + 서버 `/stream`)
+  - `commands.json`: 커스텀 명령어 목록 / `requests.json`: 신청곡 목록 (gitignore, yt-dlp 검색, 자동 재생은 `songs.py` QMediaPlayer + 서버 `/stream`)
   - `overlay.html`: OBS 브라우저 소스용 신청곡 오버레이 (`http://127.0.0.1:8765/overlay`)
   - `quit.html`: OBS 브라우저 소스용 금연 현황 오버레이 (`http://127.0.0.1:8765/quit`, 명단은 파일 안 `PEOPLE` 배열)
   - `test_server.py`, `test_tts.py`: 테스트

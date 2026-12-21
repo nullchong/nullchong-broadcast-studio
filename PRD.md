@@ -2,7 +2,7 @@
 ## 통합 방송 운영 소프트웨어 — PRD
 
 - 프로젝트명: Broadcast Studio
-- 문서 버전: 0.10
+- 문서 버전: 0.11
 - 개발 환경: Windows 11 / Python / PySide6
 - UI 형태: 단일 창 + 사이드바 + Dock 패널
 - 첫 번째 편입 모듈: TTS Bot (`tts/`, 구 bangsong-chat-tts를 git 이력째 병합)
@@ -80,6 +80,8 @@ nullchong-broadcast-studio/
 ├── requirements.txt      # pyttsx3, PySide6
 ├── main.py               # 메인 창 + 사이드바 + TTS 패널 + 상태바
 ├── notify.py             # 알림 패널 (디스코드 웹훅, 유튜브 업로드 감지)
+├── songs.py              # 신청곡 패널 (목록, 자동 재생, 즐겨찾기)
+├── studio_api.py         # 로컬 TTS 서버 요청 함수 (TTS, 신청곡 패널 공용)
 ├── test_main.py          # TTS 클라이언트 로직 최소 검증
 └── tts/                  # TTS 서버·userscript·TTS PRD (기존 코드)
 ```
@@ -216,3 +218,4 @@ API 추가는 `tts/server.py` 수정 커밋으로 분리하며, 기존 `/health`
 | 0.8 | 2026-12-16 | 앱 실행 시 TTS 서버 자동 시작 |
 | 0.9 | 2026-12-16 | 터미널 Ctrl+C 종료, Ctrl+R(앱 창·터미널) 재시작 |
 | 0.10 | 2026-12-21 | 모듈 사이드바도 다른 패널처럼 닫기, 떼어내기, 보기 메뉴로 다시 켜기 가능 |
+| 0.11 | 2026-12-21 | 신청곡을 TTS Bot 패널에서 별도 신청곡 패널(Dock)로 분리 (`songs.py`, 서버 요청 함수는 `studio_api.py`) |
