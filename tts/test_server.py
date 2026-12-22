@@ -122,6 +122,39 @@ for n in range(25):
 assert len(server.REQUESTS["history"]) == 20 and server.REQUESTS["history"][0]["url"] == "h5"
 server.REQUESTS["items"] = []
 
+# 룰렛
+server.load_roulette()  # 저장소의 roulette.json이 올바른지
+server.ROULETTE_FILE = tmp / "roulette.json"
+server.ROULETTE_FILE.write_text('{"cooldown": 60, "items": [{"name": "없음", "weight": 0}, {"name": "꽝", "weight": 3}, {"name": "당첨", "weight": 1}]}', encoding="utf-8")
+sp = server.spin_roulette
+reply, delay = sp("a", "SOOP", now=1000)
+assert reply in ("a님 룰렛 결과: 꽝", "a님 룰렛 결과: 당첨") and delay == 5
+assert sp("a", "SOOP", now=1001) == ("a님, 59초 뒤에 다시 돌려주세요!", 0) and sp("a", "SOOP", now=1002) == (None, 0)
+assert sp("a", "치지직", now=1001)[1] == 13  # 다른 플랫폼은 다른 사람, 앞 룰렛(9초)이 끝난 뒤 시작
+st = server.roulette_state
+assert st(1003)["spin"]["elapsed"] == 3 and st(1010)["spin"]["elapsed"] == 1 and st(1018)["spin"] is None
+assert sp("a", "SOOP", now=1060)[1] == 5  # 쿨타임 끝
+for n in range(200):  # 멈추는 위치가 항상 당첨 칸 안, 꽝 0~0.75 / 당첨 0.75~1
+    sp(f"n{n}", "SOOP", now=2000 + n * 10)
+    x = server.ROULETTE["spins"][-1]
+    assert (x["stop"] < .75) == (x["result"] == "꽝")
+for n in range(15):
+    sp(f"m{n}", "SOOP", now=9000)
+assert len(server.ROULETTE["spins"]) == server.ROULETTE_WAIT_MAX
+server.ROULETTE["spins"] = []
+server.ROULETTE_SPIN = 0
+assert call(port, "/speak", {"text": "!룰렛", "nickname": "z", "platform": "SOOP"})["queued"] is False
+time.sleep(.2)
+assert server.CHAT_OUT.pop("SOOP")[0].startswith("z님 룰렛 결과: ")
+assert call(port, "/roulette/state")["spin"]["nick"] == "z"
+with urllib.request.urlopen(f"http://127.0.0.1:{port}/roulette") as r:
+    assert "룰렛".encode() in r.read()
+for path, mime in server.SOUNDS.items():
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}") as r:
+        assert r.read(4) in (b"RIFF", b"fLaC") and r.headers["Content-Type"] == mime
+server.ROULETTE_FILE.write_text("{깨짐", encoding="utf-8")
+assert call(port, "/speak", {"text": "!룰렛", "nickname": "y"})["queued"] is False  # 설정이 깨져도 서버는 정상
+
 httpd.shutdown()
 print("ok")
 

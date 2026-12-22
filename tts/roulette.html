@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>룰렛 오버레이</title>
+<!-- OBS 브라우저 소스: http://127.0.0.1:8765/roulette (권장 500x620). 배경 투명, 돌 때만 나타남 -->
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font-family: "Pretendard", "Malgun Gothic", sans-serif; color: #fff; }
+  #box { width: 500px; text-align: center; opacity: 0; transition: opacity .3s; }
+  #box.on { opacity: 1; }
+  #text { display: inline-block; box-sizing: border-box; max-width: 480px; margin: 10px 0; padding: 12px 22px;
+          background: rgb(18, 18, 28); border-radius: 16px; font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+  #text.win { color: #ff8fb7; }
+  canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<div id="box">
+  <div id="text"></div>
+  <canvas id="wheel" width="480" height="500"></canvas>
+</div>
+<script>
+  const COLORS = ["#ff8fb7", "#7c6cf2", "#4fb6e8", "#f5b84b", "#5cc98f", "#ef7a5d"];
+  const TAU = Math.PI * 2, CX = 240, CY = 262, R = 226;
+  const box = document.getElementById("box"), text = document.getElementById("text");
+  const ctx = document.getElementById("wheel").getContext("2d");
+  let spin = null, startedAt = 0;
+
+  // 음원 출처는 README.md 참고. 시작음: "Old slot machine" by YleArkisto, https://freesound.org/s/316887/, CC BY 4.0, 잘라서 사용
+  const START = ["/roulette.wav", 0.5], WIN = ["/roulette_win.flac", 0.5], LOSE = ["/roulette_lose.wav", 0.3];  // 파일, 음량(0~1)
+  function playSound([file, volume]) {
+    const audio = new Audio(file);
+    audio.volume = volume;
+    audio.play().catch((e) => console.warn("효과음 재생 실패:", e));  // 일반 크롬 탭은 자동 재생 차단
+  }
+
+  function draw(items, angle) {
+    const total = items.reduce((s, i) => s + i.weight, 0);
+    ctx.clearRect(0, 0, 480, 500);
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.rotate(angle - Math.PI / 2);  // 0도 = 12시 (화살표 위치)
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.font = 'bold 20px "Pretendard", "Malgun Gothic", sans-serif';
+    let a = 0;
+    items.forEach((item, i) => {
+      const size = item.weight / total * TAU;
+      // 마지막 칸이 첫 칸과 같은 색으로 붙지 않게
+      const c = i && i === items.length - 1 && i % COLORS.length === 0 ? 1 : i % COLORS.length;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, a, a + size); ctx.closePath();
+      ctx.fillStyle = COLORS[c]; ctx.fill();
+      ctx.save();
+      ctx.rotate(a + size / 2);
+      ctx.fillStyle = "#12121c";
+      if (size > 0.1) ctx.fillText(item.name, R - 14, 0, R - 60);  // 너무 얇은 칸은 글자 생략
+      ctx.restore();
+      a += size;
+    });
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(CX, CY, R, 0, TAU); ctx.lineWidth = 8; ctx.strokeStyle = "#12121c"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(CX, CY, 26, 0, TAU); ctx.fillStyle = "#12121c"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(CX - 18, 8); ctx.lineTo(CX + 18, 8); ctx.lineTo(CX, 56); ctx.closePath();
+    ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 4; ctx.stroke();
+  }
+
+  function frame() {
+    if (!spin) return;
+    const t = (performance.now() - startedAt) / 1000;
+    if (t >= spin.total) { spin = null; box.classList.remove("on"); return; }
+    const p = Math.min(t / spin.duration, 1);
+    draw(spin.items, (TAU * 6 - spin.stop * TAU) * (1 - (1 - p) ** 3));
+    // 닉네임은 채팅에서 온 값이라 textContent로만 넣음
+    text.textContent = p < 1 ? `${spin.nick}님의 룰렛!` : `${spin.nick}님 → ${spin.result}`;
+    text.classList.toggle("win", p === 1);
+    if (p === 1 && !spin.rang) {
+      spin.rang = true;
+      if (t < spin.duration + 1) playSound(spin.result.includes("꽝") ? LOSE : WIN);  // 이름에 "꽝"이 있으면 꽝 소리
+    }
+    requestAnimationFrame(frame);
+  }
+
+  async function poll() {
+    try {
+      const next = (await (await fetch("/roulette/state", { cache: "no-store" })).json()).spin;
+      if (next && next.id !== spin?.id) {
+        const idle = !spin;
+        spin = next;
+        startedAt = performance.now() - next.elapsed * 1000;
+        box.classList.add("on");
+        if (next.elapsed < 1.5) playSound(START);  // 도중에 새로고침하면 소리 생략
+        if (idle) requestAnimationFrame(frame);
+      }
+    } catch (e) { /* 서버 꺼짐: 돌던 룰렛만 마저 보여줌 */ }
+    setTimeout(poll, 500);
+  }
+  poll();
+</script>
+</body>
+</html>

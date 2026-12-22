@@ -49,6 +49,14 @@ python tts/test_tts.py
 - `TOKEN`은 임의의 문자열로 바꿔도 되며 두 파일에서 동일해야 합니다.
 - 이 초기 버전은 채팅을 로컬 PC에서 음성으로 출력합니다. OBS 연결은 VB-CABLE 설치 후 별도 오디오 입력으로 추가합니다.
 
+## 음원 출처
+- 룰렛 효과음 `roulette.wav`: "Peliautomaatti, Yksikätinen rosvo / Old slot machine, game, mechanical One armed bandit from the 1970s (Aristocrat Olympia), playing sounds, big win, jackpot, jingle, coins fall into a metal cup, coins tinkle" by YleArkisto
+  - 원본: https://freesound.org/s/316887/
+  - 라이선스: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  - 변경 사항: 원본의 일부를 잘라서 사용
+- 당첨음 `roulette_win.flac`: "Tada Fanfare F" by plasterbrain, https://freesound.org/s/397354/, CC0
+- 꽝 소리 `roulette_lose.wav`: "wah wah sad trombone.wav" by kirbydx, https://freesound.org/s/175409/, CC0
+
 ## 문제 해결
 - 한국어 음성이 나오지 않으면 Windows 설정 → 시간 및 언어 → 언어 및 지역 → 한국어 언어 옵션에서 음성 기능을 확인합니다.
 - `pyttsx3` 설치 오류가 나면 Python 3.11/3.12 64비트 환경을 권장합니다.

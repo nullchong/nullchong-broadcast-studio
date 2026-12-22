@@ -355,6 +355,76 @@ def enqueue_follow(nick, platform):
     CHAT_OUT.setdefault(platform, []).append(reply)
 
 
+# 룰렛: 추첨과 시간표는 서버가 정하고, roulette.html은 그대로 보여주기만 함
+ROULETTE_FILE = HERE / "roulette.json"
+ROULETTE_SPIN, ROULETTE_TOTAL, ROULETTE_WAIT_MAX = 5, 9, 10  # 도는 시간, 결과 표시까지 포함한 시간(초), 최대 대기 수
+ROULETTE = {"id": 0, "spins": [], "last": {}, "warned": set()}
+ROULETTE_LOCK = threading.Lock()
+SOUNDS = {"/roulette.wav": "audio/wav", "/roulette_win.flac": "audio/flac", "/roulette_lose.wav": "audio/wav"}
+
+
+def load_roulette():
+    """roulette.json을 매번 읽음 (재시작 없이 수정 반영). weight는 상대값이라 합계 100이 아니어도 됨."""
+    data = json.loads(ROULETTE_FILE.read_text(encoding="utf-8-sig"))
+    items = [{"name": str(i["name"]), "weight": float(i["weight"])} for i in data["items"]]
+    if any(not math.isfinite(i["weight"]) or i["weight"] < 0 for i in items):
+        raise ValueError("weight는 0 이상의 숫자여야 함")
+    items = [i for i in items if i["weight"] > 0]
+    if not items:
+        raise ValueError("weight가 0보다 큰 항목이 없음")
+    return items, float(data.get("cooldown", 60))
+
+
+def spin_roulette(nick, platform, now=None):
+    """(채팅 답장 또는 None, 답장을 보낼 때까지 초). 쿨타임 안내는 쿨타임당 한 번만."""
+    now = time.time() if now is None else now
+    items, cooldown = load_roulette()
+    key = (platform, nick)
+    with ROULETTE_LOCK:
+        left = ROULETTE["last"].get(key, -1e9) + cooldown - now
+        if left > 0:
+            if key in ROULETTE["warned"]:
+                return None, 0
+            ROULETTE["warned"].add(key)
+            return f"{nick}님, {math.ceil(left)}초 뒤에 다시 돌려주세요!", 0
+        spins = ROULETTE["spins"] = [s for s in ROULETTE["spins"] if s["start"] + ROULETTE_TOTAL > now]
+        if len(spins) >= ROULETTE_WAIT_MAX:
+            return None, 0
+        ROULETTE["last"][key] = now
+        ROULETTE["warned"].discard(key)
+        weights = [i["weight"] for i in items]
+        index = random.choices(range(len(items)), weights)[0]
+        # 멈출 위치(0~1): 당첨 칸 안쪽. 경계선에 걸쳐 헷갈리지 않게 가장자리는 피함
+        stop = (sum(weights[:index]) + weights[index] * random.uniform(.15, .85)) / sum(weights)
+        start = spins[-1]["start"] + ROULETTE_TOTAL if spins else now
+        ROULETTE["id"] += 1
+        # id에 시각을 섞음 → 서버를 재시작해도 열려 있던 오버레이가 이전 룰렛과 혼동하지 않음
+        spins.append({"id": f"{now}-{ROULETTE['id']}", "nick": nick, "items": items, "result": items[index]["name"],
+                      "stop": stop, "start": start})
+    return f"{nick}님 룰렛 결과: {items[index]['name']}", start + ROULETTE_SPIN - now
+
+
+def roulette_state(now=None):
+    now = time.time() if now is None else now
+    with ROULETTE_LOCK:
+        for s in ROULETTE["spins"]:
+            if s["start"] <= now < s["start"] + ROULETTE_TOTAL:
+                return {"ok": True, "spin": {**s, "elapsed": now - s["start"], "duration": ROULETTE_SPIN, "total": ROULETTE_TOTAL}}
+    return {"ok": True, "spin": None}
+
+
+def enqueue_roulette(nick, platform):
+    try:
+        reply, delay = spin_roulette(nick, platform)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print("[룰렛] roulette.json 확인 필요:", exc)
+        return
+    if reply:  # 돌림판이 멈춘 뒤에 결과를 채팅으로 보냄 (공백 정리: 되돌아온 답장을 SENT_CHAT과 비교하기 위함)
+        timer = threading.Timer(delay, lambda: CHAT_OUT.setdefault(platform, []).append(" ".join(reply.split())))
+        timer.daemon = True
+        timer.start()
+
+
 def clear_queue():
     with QUEUE.mutex:
         dropped = len(QUEUE.queue)
@@ -474,10 +544,13 @@ class Handler(BaseHTTPRequestHandler):
             for m in messages:
                 print(f"[채팅 전송] {platform}: {m[:30]}")
             self._send(200, {"ok": True, "messages": messages})
-        elif self.path in ("/overlay", "/quit"):  # OBS 브라우저 소스용 신청곡 / 금연 오버레이
-            data = (HERE / ("overlay.html" if self.path == "/overlay" else "quit.html")).read_bytes()
+        elif self.path == "/roulette/state":
+            self._send(200, roulette_state())
+        elif self.path in ("/overlay", "/quit", "/roulette", *SOUNDS):  # OBS 브라우저 소스용 신청곡 / 금연 / 룰렛 오버레이, 룰렛 효과음
+            sound = SOUNDS.get(self.path)
+            data = (HERE / (self.path[1:] if sound else f"{self.path[1:]}.html")).read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", sound or "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -544,6 +617,10 @@ class Handler(BaseHTTPRequestHandler):
             name, _, args = raw.partition(" ")
             if name == "!신청곡":  # 조회가 수 초 걸려 응답은 스레드가 나중에 대기열에 넣음
                 threading.Thread(target=enqueue_song, args=(args, nick, platform), daemon=True).start()
+                self._send(202, skipped)
+                return
+            if name == "!룰렛":
+                enqueue_roulette(nick, platform)
                 self._send(202, skipped)
                 return
             if name == "!팔로우":  # 치지직만 지원, API 조회라 스레드 (숲은 팔로우 날짜 조회 API가 없음)

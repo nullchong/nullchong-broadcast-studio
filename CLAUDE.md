@@ -30,6 +30,7 @@
   - `commands.json`: 커스텀 명령어 목록 / `requests.json`: 신청곡 목록 (gitignore, yt-dlp 검색, 자동 재생은 `songs.py` QMediaPlayer + 서버 `/stream`)
   - `overlay.html`: OBS 브라우저 소스용 신청곡 오버레이 (`http://127.0.0.1:8765/overlay`)
   - `quit.html`: OBS 브라우저 소스용 금연 현황 오버레이 (`http://127.0.0.1:8765/quit`, 명단은 파일 안 `PEOPLE` 배열)
+  - `roulette.html`: OBS 브라우저 소스용 룰렛 오버레이 (`http://127.0.0.1:8765/roulette`, `!룰렛`으로 돌림) / `roulette.json`: 항목, 확률, 쿨타임 / `roulette.wav`, `roulette_win.flac`, `roulette_lose.wav`: 효과음 (출처는 `tts/README.md`)
   - `test_server.py`, `test_tts.py`: 테스트
   - `PRD.md`, `README.md`, `VOICE_CLONE.md`: 문서 (VOICE_CLONE = GPT-SoVITS 내 목소리 가이드)
   - `TEXT_RULES.md`: 채팅 자음·모음 대치 규칙 (`server.py` `normalize_text()`에 적용)

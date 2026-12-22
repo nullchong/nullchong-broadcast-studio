@@ -1,0 +1,11 @@
+{
+ "cooldown": 60,
+ "items": [
+  {"name": "꽝", "weight": 40},
+  {"name": "애교 한 번", "weight": 15},
+  {"name": "노래 한 소절", "weight": 15},
+  {"name": "5분 존댓말", "weight": 10},
+  {"name": "스쿼트 10개", "weight": 10},
+  {"name": "시청자 칭찬하기", "weight": 10}
+ ]
+}

@@ -3,3 +3,4 @@ __pycache__/
 .env
 studio.ini
 tts/requests.json
+tts/roulette_original.wav
