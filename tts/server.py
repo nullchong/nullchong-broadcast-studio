@@ -1,5 +1,6 @@
 import io
 import json
+import math
 import queue
 import random
 import re
@@ -124,6 +125,8 @@ CMD_LAST = {}  # 명령어 → 마지막 사용 epoch초
 CHAT_OUT = {}  # 플랫폼 → 방송 채팅으로 보낼 문구 목록 ("chat": true 명령어, 유저스크립트가 GET /chat 으로 가져감)
 SENT_CHAT = []  # 최근 방송 채팅으로 보낸 문구 (채팅창에 되돌아오면 읽지 않음)
 SONG_LAST = {}  # 닉네임 → 마지막 신청 epoch초
+SONG_WARNED = set()  # 이번 쿨타임에 이미 안내한 닉네임 (연타해도 답장은 한 번)
+SONG_FAIL_COOLDOWN = 5  # 접수 실패 시 쿨타임 (오타 고쳐 바로 재신청)
 SONG_COOLDOWN, SONG_MAX_SECONDS, SONG_DAILY_MAX, SONG_HISTORY_MAX = 30, 600, 100, 20
 SONG_LOCK = threading.Lock()
 
@@ -204,20 +207,26 @@ def request_song(args, nick, now=None):
         if not args.strip():
             return "신청곡 뒤에 링크나 제목을 적어주세요"
         SONG_LAST[nick] = now
+        SONG_WARNED.discard(nick)
+
+    def fail(text):
+        SONG_LAST[nick] = now - SONG_COOLDOWN + SONG_FAIL_COOLDOWN
+        return text
+
     try:
         song = youtube_lookup(args.strip())
     except Exception as exc:
         print(f"[신청곡] 조회 실패: {exc}")
         song = None
     if not song:
-        return "신청곡을 찾지 못했어요"
+        return fail("신청곡을 찾지 못했어요")
     if song["duration"] > SONG_MAX_SECONDS:
-        return "10분 넘는 곡은 신청할 수 없어요"
+        return fail("10분 넘는 곡은 신청할 수 없어요")
     with SONG_LOCK:
         if any(i["url"] == song["url"] for i in REQUESTS["items"]):
-            return "이미 신청된 곡이에요"
+            return fail("이미 신청된 곡이에요")
         if REQUESTS["count"] >= SONG_DAILY_MAX:
-            return "오늘 신청곡이 마감됐어요"
+            return fail("오늘 신청곡이 마감됐어요")
         REQUESTS["items"].append({**song, "nick": nick, "time": now})
         record_history(dict(REQUESTS["items"][-1]))  # 복사: 전체 반복의 시각 변경이 내역에 번지지 않게
         # 조회 시간이 곡마다 달라(링크 빠름, 제목 검색 느림) 끝난 순서 ≠ 신청 순서 → 신청 시각 기준 FIFO
@@ -282,12 +291,27 @@ def add_request(song, now=None):
 SONG_GUIDE = "!신청곡 유튜브링크 로 곡을 신청할 수 있어요!"
 
 
+def cooldown_notice(nick, now=None):
+    """쿨타임에 걸린 신청자에게 보낼 채팅 답장. 이번 쿨타임에 이미 안내했으면 None."""
+    now = time.time() if now is None else now
+    with SONG_LOCK:
+        if nick in SONG_WARNED:
+            return None
+        SONG_WARNED.add(nick)
+        left = max(1, math.ceil(SONG_LAST.get(nick, now) + SONG_COOLDOWN - now))
+    return f"{nick}님, {left}초 뒤에 다시 신청해주세요!"
+
+
 def enqueue_song(args, nick, platform):
     if not args.strip():  # 링크 없이 !신청곡 → 방송 채팅으로 사용법 안내
         CHAT_OUT.setdefault(platform, []).append(SONG_GUIDE)
         return
     reply = request_song(args, nick)
-    if reply:
+    if reply is None:  # 쿨타임 → TTS 대신 방송 채팅으로 안내
+        notice = cooldown_notice(nick)
+        if notice:
+            CHAT_OUT.setdefault(platform, []).append(notice)
+    else:
         QUEUE.put({"text": normalize_text(reply), "platform": platform, "nickname": nick})
 
 

@@ -86,6 +86,15 @@ assert s("짧은곡", "a", now=1020) is None  # 1인 쿨타임 30초
 assert s("짧은곡", "b", now=1030) == "이미 신청된 곡이에요"
 assert s("긴곡", "c", now=1030) == "10분 넘는 곡은 신청할 수 없어요"
 assert s("없음", "d", now=1030) == "신청곡을 찾지 못했어요"
+# 쿨타임 안내: 쿨타임당 한 번만, 접수 실패면 5초
+assert server.cooldown_notice("a", now=1020) == "a님, 10초 뒤에 다시 신청해주세요!"
+assert server.cooldown_notice("a", now=1021) is None
+assert s("없음", "d", now=1034) is None and server.cooldown_notice("d", now=1034) == "d님, 1초 뒤에 다시 신청해주세요!"
+assert s("없음", "d", now=1035) == "신청곡을 찾지 못했어요"  # 5초 뒤 재신청 가능
+assert server.cooldown_notice("d", now=1036) == "d님, 4초 뒤에 다시 신청해주세요!"  # 새 쿨타임이면 다시 안내
+server.SONG_LAST["연타"] = time.time()
+server.enqueue_song("짧은곡", "연타", "SOOP"); server.enqueue_song("짧은곡", "연타", "SOOP")
+assert len(server.CHAT_OUT.pop("SOOP")) == 1  # 채팅으로 한 번만 답장
 assert json.loads(server.REQUESTS_FILE.read_text(encoding="utf-8"))["items"][0]["nick"] == "a"
 songs["늦게신청"] = {"title": "늦게신청", "url": "u3", "duration": 100}
 songs["먼저신청"] = {"title": "먼저신청", "url": "u4", "duration": 100}
