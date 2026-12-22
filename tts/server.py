@@ -275,12 +275,12 @@ def requeue_request(url, now=None):
 
 
 def add_request(song, now=None):
-    """즐겨찾기 곡을 큐 맨 뒤에 추가. 일일 한도와 쿨타임은 건너뜀, 이미 있으면 무시."""
+    """즐겨찾기나 신청 내역 곡을 큐 맨 뒤에 추가. 일일 한도와 쿨타임은 건너뜀, 이미 있으면 무시."""
     with SONG_LOCK:
         if any(i["url"] == song.get("url") for i in REQUESTS["items"]):
             return 0
         REQUESTS["items"].append({"title": str(song.get("title", "?")), "url": str(song["url"]),
-                                  "duration": int(song.get("duration") or 0), "nick": "★즐겨찾기",
+                                  "duration": int(song.get("duration") or 0), "nick": str(song.get("nick") or "★즐겨찾기"),
                                   "time": time.time() if now is None else now})
         record_history(dict(REQUESTS["items"][-1]))
         REQUESTS["items"].sort(key=lambda i: i["time"])

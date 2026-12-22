@@ -120,6 +120,8 @@ assert [i["url"] for i in call(port, "/queue")["history"]] == ["u1", "u3", "u4",
 for n in range(25):
     server.add_request({"title": f"t{n}", "url": f"h{n}"})
 assert len(server.REQUESTS["history"]) == 20 and server.REQUESTS["history"][0]["url"] == "h5"
+server.add_request({"title": "t", "url": "nick", "nick": "철수"})  # 신청 내역에서 다시 넣으면 신청자 유지
+assert server.REQUESTS["history"][-1]["nick"] == "철수" and server.REQUESTS["history"][-2]["nick"] == "★즐겨찾기"
 server.REQUESTS["items"] = []
 
 # 룰렛

@@ -3,13 +3,13 @@ import json
 import time
 from urllib.parse import quote
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtCore import QRect, Qt, QTimer, QUrl
+from PySide6.QtGui import QCursor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtNetwork import QNetworkAccessManager
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QSpinBox, QTabWidget,
-    QVBoxLayout, QWidget,
+    QApplication, QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QSpinBox,
+    QTabWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
 from studio_api import api_post, api_post_quiet, api_request, flash, parse_reply, reply_error
@@ -64,6 +64,41 @@ def fill_songs(widget, songs):
         widget.addItem(it)
 
 
+class SongList(QListWidget):
+    """곡 목록 (항목 데이터 = 링크): 우클릭 = 브라우저로 열기, 우더블클릭 = 링크 복사."""
+    def __init__(self):
+        super().__init__()
+        self.link = ""
+        self.double = False
+        # 더블클릭인지 알 수 있을 때까지 기다렸다가 열기
+        self.open_timer = QTimer(self, singleShot=True)
+        self.open_timer.timeout.connect(lambda: QDesktopServices.openUrl(QUrl(self.link)))
+
+    def mousePressEvent(self, e):
+        super().mousePressEvent(e)
+        it = self.itemAt(e.position().toPoint())
+        if e.button() == Qt.RightButton and it:
+            self.link = it.data(Qt.UserRole)
+            self.open_timer.start(QApplication.doubleClickInterval())
+
+    def mouseDoubleClickEvent(self, e):
+        self.open_timer.stop()
+        self.double = True
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if not self.double:
+            return
+        # 더블클릭 동작은 버튼을 뗄 때 실행: 누를 때 툴팁을 띄우면 떼는 순간 Qt가 바로 숨김
+        self.double = False
+        it = self.itemAt(e.position().toPoint())
+        if it and e.button() == Qt.LeftButton:
+            self.itemDoubleClicked.emit(it)
+        elif it and e.button() == Qt.RightButton:
+            QApplication.clipboard().setText(it.data(Qt.UserRole))
+            QToolTip.showText(QCursor.pos(), "링크 복사됨", self, QRect(), 3000)
+
+
 class SongPanel(QWidget):
     # studio.ini 키는 TTS 패널 시절 그대로 (tts/song_mode, tts/song_volume, tts/favorites): 기존 설정 보존
     def __init__(self, settings, log):
@@ -72,9 +107,9 @@ class SongPanel(QWidget):
         self.log = log
         self.net = QNetworkAccessManager(self)
 
-        # 신청곡 목록: 더블클릭 = 링크 열기
-        self.song_list = QListWidget()
-        self.song_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
+        # 신청곡 목록: 더블클릭 = 즐겨찾기 추가
+        self.song_list = SongList()
+        self.song_list.itemDoubleClicked.connect(lambda _: self._add_fav())
         self.song_del = QPushButton(icon=material_icon("delete"), toolTip="선택 곡 삭제")
         self.song_del.clicked.connect(self._delete_song)
         # 자동 재생: 목록 맨 위부터 재생, 끝나거나 실패하면 목록에서 지우고 다음 곡
@@ -130,13 +165,15 @@ class SongPanel(QWidget):
             prow.addWidget(w)
         prow.addStretch()
 
-        # 신청 내역: 서버가 큐에 들어간 곡을 최근 20곡까지 보관 (최신이 위), 더블클릭 = 링크 열기
-        self.history_list = QListWidget()
-        self.history_list.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl(it.data(Qt.UserRole))))
+        # 신청 내역: 서버가 큐에 들어간 곡을 최근 20곡까지 보관 (최신이 위), 더블클릭 = 신청곡 큐 맨 뒤에 추가
+        self.history = []
+        self.history_list = SongList()
+        self.history_list.itemDoubleClicked.connect(lambda it: self._song_post(
+            "/requests/add", self.history[self.history_list.row(it)]))
 
         # 즐겨찾기: studio.ini에 JSON으로 저장, 더블클릭 = 신청곡 큐 맨 뒤에 추가
         self.favs = json.loads(self.settings.value("tts/favorites", "[]"))
-        self.fav_list = QListWidget()
+        self.fav_list = SongList()
         self.fav_list.itemDoubleClicked.connect(lambda it: self._song_post(
             "/requests/add", self.favs[self.fav_list.row(it)]))
         self.fav_del = QPushButton("즐겨찾기 해제")
@@ -149,9 +186,9 @@ class SongPanel(QWidget):
         self._show_favs()
 
         tabs = QTabWidget()
-        tabs.addTab(self.song_list, "신청곡 (더블클릭: 링크 열기)")
-        tabs.addTab(self.history_list, "신청 내역")
-        tabs.addTab(favs, "즐겨찾기 (더블클릭: 큐에 추가)")
+        tabs.addTab(self.song_list, "신청곡")
+        tabs.addTab(self.history_list, "신청내역")
+        tabs.addTab(favs, "즐겨찾기")
         layout = QVBoxLayout(self)
         layout.addLayout(prow)  # 독 제목 바로 아래
         layout.addWidget(self.now_playing)
@@ -162,7 +199,8 @@ class SongPanel(QWidget):
         songs = (data or {}).get("requests", [])
         fill_songs(self.song_list, songs)
         if data:  # 서버가 꺼져도 마지막 내역은 남겨 둠
-            fill_songs(self.history_list, data.get("history", [])[::-1])
+            self.history = data.get("history", [])[::-1]
+            fill_songs(self.history_list, self.history)
         self.songs = songs
         # 서버 목록에서 빠진 곡은 잊음: 안 그러면 같은 곡을 재신청하거나 즐겨찾기로 넣어도 영영 건너뜀
         self.song_done &= {s["url"] for s in songs}
@@ -284,7 +322,10 @@ class SongPanel(QWidget):
     def _show_favs(self):
         self.settings.setValue("tts/favorites", json.dumps(self.favs, ensure_ascii=False))
         self.fav_list.clear()
-        self.fav_list.addItems(f"{f['title']} ({fmt_duration(f['duration'])})" for f in self.favs)
+        for f in self.favs:
+            it = QListWidgetItem(f"{f['title']} ({fmt_duration(f['duration'])})")
+            it.setData(Qt.UserRole, f["url"])
+            self.fav_list.addItem(it)
 
     def _add_fav(self):
         it = self.song_list.currentItem()
