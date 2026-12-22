@@ -1,6 +1,6 @@
 {
  "!인사": {"reply": "$nick님 안녕||어서와 $nick님", "cooldown": 3},
- "!디코": {"reply": "디스코드 https://discord.gg/3TyxEwc87", "cooldown": 10, "chat": true},
+ "!디코": {"reply": "디스코드 https://discord.gg/e5XfZK266k", "cooldown": 10, "chat": true},
  "!링크": {"reply": "늘춍의 보물창고는..!! https://nullchong.github.io/", "cooldown": 10, "chat": true},
  "!늘춍": {"reply": "늘춍 방송에 오신 걸 환영해요! 게임도 하고 개발도 해요! 하고싶은걸 함 청년!! 더 알고 싶다면 !링크 / 팔로우와 즐겨찾기 부탁드려요 >_<", "cooldown": 10, "chat": true},
  "!늙춍": {"reply": "늘춍은 젊고 파릇파릇하다애요...", "cooldown": 10, "chat": true},
